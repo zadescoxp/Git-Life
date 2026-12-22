@@ -2,8 +2,11 @@ import { avenueAngle, CITY, distanceToRoad, generatePlots, plotToWorld, worldToP
 import { beforeAll, describe, expect, it } from 'vitest';
 import { mockResidents, type Resident } from './mock/residents';
 import type { Intent } from './sim/input';
-import { PlayerPhysics } from './sim/physics';
-import { angleDelta } from './state/players';
+import { CityPhysics } from './sim/physics';
+import { Crowd } from './sim/crowd';
+import { angleDelta, LOCAL_ID, PlayerStore } from './state/players';
+import { MockTownsfolk } from './mock/townsfolk';
+import { isGift } from './toys/catalog';
 import { christmasTheme } from './theme/christmas';
 import { plainTheme } from './theme/plain';
 import { buildScene, HOME_SETBACK, type CityScene } from './world/scene';
@@ -19,7 +22,7 @@ beforeAll(() => {
 });
 
 /** Holds "forward" towards a point until close or out of time. */
-function runTo(p: PlayerPhysics, x: number, z: number, seconds: number, near = 0.8) {
+function runTo(p: CityPhysics, x: number, z: number, seconds: number, near = 0.8) {
   let s = p.update(1 / 60, still, 0);
   for (let t = 0; t < seconds * 60; t++) {
     if (Math.hypot(x - s.x, z - s.z) < near) return { arrived: true, state: s };
@@ -68,7 +71,7 @@ describe('themes', () => {
 
 describe('walking', () => {
   it('opens every avenue from the edge to the square', async () => {
-    const p = await PlayerPhysics.create(scene.colliders, SPAWN);
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
     for (let k = 0; k < CITY.avenueCount; k++) {
       const a = avenueAngle(k);
       p.teleport(Math.cos(a) * 150, Math.sin(a) * 150);
@@ -79,7 +82,7 @@ describe('walking', () => {
   });
 
   it('lets you up the path to every fenced home', async () => {
-    const p = await PlayerPhysics.create(scene.colliders, SPAWN);
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
     for (const { plot, tier } of residents) {
       if (!tier || !['mudHut', 'cabin', 'smallHouse', 'largeHouse'].includes(tier)) continue;
       const street = plotToWorld(plot, 0, plot.depth / 2 + 2);
@@ -91,7 +94,7 @@ describe('walking', () => {
   });
 
   it('stops at walls, the big tree and the edge of the world', async () => {
-    const p = await PlayerPhysics.create(scene.colliders, SPAWN);
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
     p.teleport(0, 12);
     const tree = runTo(p, 0, 0, 4, 0.1).state;
     expect(Math.hypot(tree.x, tree.z)).toBeGreaterThan(3);
@@ -110,7 +113,7 @@ describe('walking', () => {
   });
 
   it('rests on the ground, jumps about 1.3 m and lands', async () => {
-    const p = await PlayerPhysics.create(scene.colliders, SPAWN);
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
     let s = SPAWN;
     for (let i = 0; i < 60; i++) s = p.update(1 / 60, still, 0);
     expect(Math.abs(s.y)).toBeLessThan(0.03);
@@ -130,7 +133,7 @@ describe('walking', () => {
   it('covers the same ground at 30 and 120 frames a second', async () => {
     const end: number[] = [];
     for (const fps of [30, 120]) {
-      const p = await PlayerPhysics.create([], SPAWN);
+      const p = await CityPhysics.create([], SPAWN);
       let s = SPAWN;
       for (let i = 0; i < fps * 2; i++) s = p.update(1 / fps, { ...still, forward: 1 }, Math.PI);
       end.push(s.z);
@@ -140,13 +143,156 @@ describe('walking', () => {
   });
 
   it('keeps the camera out of buildings', async () => {
-    const p = await PlayerPhysics.create(scene.colliders, SPAWN);
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
     const block = residents.find((r) => r.tier === 'apartment')!;
     const at = plotToWorld(block.plot, 3, HOME_SETBACK + 5.6);
     const back = { x: -Math.sin(block.plot.yaw), y: 0, z: -Math.cos(block.plot.yaw) };
     expect(p.clearDistance({ ...at, y: 1.4 }, back, 6)).toBeLessThan(0.6);
     expect(p.clearDistance({ x: 0.6, y: 1.4, z: 40 }, { x: 0, y: 0.2, z: 1 }, 6)).toBe(6);
     p.dispose();
+  });
+});
+
+/** A small world with one neighbour, stepped the way the game steps it. */
+async function party(props: Parameters<typeof CityPhysics.create>[2] = []) {
+  const physics = await CityPhysics.create([], { ...SPAWN, x: 0, z: 0, yaw: 0 }, props);
+  const store = new PlayerStore();
+  const crowd = new Crowd();
+  physics.connect(store, crowd);
+  store.join({ id: LOCAL_ID, username: 'you', character: 'zuno' }, { ...SPAWN, x: 0, z: 0, yaw: 0 });
+  store.join({ id: 'pal', username: 'pal', character: 'orbo' }, { ...SPAWN, x: 0, z: 6, yaw: Math.PI });
+  const tick = (intent: Partial<Intent> = {}, seconds = 1 / 60) => {
+    for (let t = 0; t < Math.round(seconds * 60); t++) {
+      const now = t === 0 ? intent : { ...intent, throw: false, grab: false, stick: false, flop: false };
+      store.set(LOCAL_ID, physics.update(1 / 60, { ...still, ...now }, 0));
+      for (const [id, e] of store.entries) crowd.get(id, e.profile.character).update(e, 1 / 60, physics.alpha, { x: 0, z: 0 }, { carrying: physics.held !== null, posing: false });
+    }
+  };
+  const aim = (x: number, y: number, z: number) => {
+    const from = { x: store.entries.get(LOCAL_ID)!.state.x, y: 1.6, z: store.entries.get(LOCAL_ID)!.state.z };
+    const d = Math.hypot(x - from.x, y - from.y, z - from.z);
+    physics.aim = { from, dir: { x: (x - from.x) / d, y: (y - from.y) / d, z: (z - from.z) / d } };
+  };
+  tick({}, 0.2);
+  return { physics, store, crowd, tick, aim };
+}
+
+describe('physics', () => {
+  it('leaves every stack in town standing until somebody touches it', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN, scene.props, 1);
+    // Wake everything, which is harsher than anything the game does.
+    for (const prop of p.props.list) prop.body.wakeUp();
+    const before = p.props.list.map((x) => ({ ...x.to.p }));
+    for (let i = 0; i < 240; i++) p.update(1 / 60, still, 0);
+    expect(p.props.list).toHaveLength(scene.props.length);
+    const moved = p.props.list.filter((x, i) => Math.hypot(x.to.p.x - before[i]!.x, x.to.p.y - before[i]!.y, x.to.p.z - before[i]!.z) > 0.12);
+    expect(moved.map((x) => `${x.kind} ${x.to.p.x.toFixed(1)},${x.to.p.z.toFixed(1)}`)).toEqual([]);
+    expect(p.props.list.filter((x) => x.moving).length).toBeLessThan(scene.props.length * 0.1);
+    p.dispose();
+  });
+
+  it('lets you pick up a present, and opens it when you throw it hard', async () => {
+    const { physics, tick, aim } = await party([{ kind: 'giftGold', x: 0.9, y: 0.36, z: 1 }]);
+    tick({ grab: true }, 0.8);
+    expect(physics.held?.kind).toBe('giftGold');
+    expect(physics.held!.to.p.y).toBeGreaterThan(0.7);
+    aim(12, 0.2, 12);
+    tick({ throw: true }, 2.5);
+    expect(physics.held).toBeNull();
+    expect(physics.props.list.some((x) => isGift(x.kind))).toBe(false);
+    expect(physics.props.list.length).toBeGreaterThan(0);
+    physics.dispose();
+  });
+
+  it('knocks someone down with a snowball, and they get up where they fell', async () => {
+    const { physics, store, crowd, tick, aim } = await party();
+    aim(0, 1.3, 6);
+    tick({ throw: true }, 0.8);
+    expect(physics.isDown('pal')).toBe(true);
+    const doll = crowd.people.get('pal')!;
+    for (const m of doll.pose.world) for (const n of m.elements) expect(Number.isFinite(n)).toBe(true);
+    let lowest = 9;
+    for (let i = 0; i < 9 * 60 && physics.isDown('pal'); i++) {
+      tick();
+      if (doll.ragdoll) lowest = Math.min(lowest, doll.ragdoll.hips.y);
+    }
+    expect(lowest).toBeLessThan(0.45);
+    expect(lowest).toBeGreaterThan(0.05);
+    expect(physics.isDown('pal')).toBe(false);
+    const { state } = store.entries.get('pal')!;
+    expect(Math.hypot(state.x, state.z - 6)).toBeLessThan(5);
+    expect(Math.abs(state.y)).toBeLessThan(0.05);
+    physics.dispose();
+  });
+
+  it('bowls people over at a run but not at a walk', async () => {
+    for (const run of [false, true]) {
+      const { physics, tick } = await party();
+      let down = false;
+      for (let i = 0; i < 150; i++) {
+        tick({ forward: 1, run });
+        down ||= physics.isDown('pal');
+      }
+      expect(down).toBe(run);
+      physics.dispose();
+    }
+  });
+
+  it('flops on request and gets back up', async () => {
+    const { physics, store, tick } = await party();
+    tick({ flop: true }, 0.3);
+    expect(physics.flopped).toBe(true);
+    tick({ flop: true }, 0.1);
+    expect(physics.flopped).toBe(true);
+    tick({}, 1.5);
+    tick({ flop: true }, 1);
+    expect(physics.flopped).toBe(false);
+    expect(Math.abs(store.entries.get(LOCAL_ID)!.state.y)).toBeLessThan(0.05);
+    physics.dispose();
+  });
+
+  it('keeps knees and elbows bending the right way, whatever happens', async () => {
+    const { physics, crowd, tick } = await party();
+    for (let round = 0; round < 6; round++) {
+      physics.knock('pal', { x: Math.sin(round * 2.1) * 9, y: 4, z: Math.cos(round * 2.1) * 9 });
+      for (let i = 0; i < 90; i++) {
+        tick();
+        const { world } = crowd.people.get('pal')!.pose;
+        const p = (b: number) => world[b]!.elements;
+        for (const [a, b, c, max] of [[11, 12, 13, 0.95], [14, 15, 16, 0.95]] as const) {
+          // Hip to knee to ankle: bones keep their length.
+          const l = Math.hypot(p(a)[12]! - p(b)[12]!, p(a)[13]! - p(b)[13]!, p(a)[14]! - p(b)[14]!) + Math.hypot(p(b)[12]! - p(c)[12]!, p(b)[13]! - p(c)[13]!, p(b)[14]! - p(c)[14]!);
+          expect(l).toBeLessThan(max);
+          expect(l).toBeGreaterThan(0.8);
+        }
+      }
+      for (let i = 0; i < 600 && physics.isDown('pal'); i++) tick();
+    }
+    physics.dispose();
+  });
+
+  it('has townsfolk walk home and throw one back', async () => {
+    const { physics, store, crowd, tick } = await party();
+    const folk = new MockTownsfolk(physics, crowd);
+    folk.start(store);
+    const s = store.entries.get('mock-1')!.state;
+    const home = { x: s.x, z: s.z };
+    physics.teleport(home.x * 0.6, home.z * 0.6);
+    const step = () => {
+      folk.update(1 / 60);
+      store.ease(1 / 60, LOCAL_ID);
+      tick();
+    };
+    for (let i = 0; i < 30; i++) step();
+    physics.knock('mock-1', { x: 6, y: 2, z: 0 });
+    let returned = false;
+    for (let i = 0; i < 14 * 60; i++) {
+      step();
+      returned ||= physics.props.list.some((x) => x.kind === 'snowball' && x.thrownBy === 'mock-1');
+    }
+    expect(returned).toBe(true);
+    expect(Math.hypot(s.x - home.x, s.z - home.z)).toBeLessThan(0.6);
+    physics.dispose();
   });
 });
 
