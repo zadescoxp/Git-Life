@@ -1,0 +1,163 @@
+:root {
+  --enamel: #17306b;
+  --enamel-deep: #0f2150;
+  --snow: #eef3ff;
+  --frost: #b9c8ee;
+  --brass: #f0b64a;
+  --spruce: #2c7a55;
+  font-family: 'Overpass Variable', 'Overpass', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--snow);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; background: #101c42; overflow: hidden; }
+canvas { display: block; outline: none; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+
+.hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+.hud button, .settings { pointer-events: auto; }
+
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0.1em 0.4em 0;
+  margin-right: 0.2em;
+  border-radius: 4px;
+  background: var(--snow);
+  color: var(--enamel-deep);
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* The street sign is an enamel plate: a white line set in from the edge, and two brass screws. */
+.street-sign {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  padding: 13px 34px 9px;
+  border-radius: 7px;
+  background: var(--enamel);
+  box-shadow: inset 0 0 0 3px var(--enamel), inset 0 0 0 5px var(--snow), 0 3px 0 #0a1738;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.street-sign::before, .street-sign::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brass);
+}
+.street-sign::before { left: 13px; }
+.street-sign::after { right: 13px; }
+
+.home-plate {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  display: grid;
+  padding: 12px 18px 10px;
+  border-left: 5px solid var(--brass);
+  background: rgb(15 33 80 / 0.86);
+}
+.home-plate strong { font-size: 1.2rem; line-height: 1.25; }
+.home-plate span { color: var(--frost); }
+
+.map { position: absolute; right: 24px; bottom: 24px; width: 176px; height: 176px; }
+.map-land { fill: rgb(15 33 80 / 0.86); stroke: var(--snow); stroke-width: 4; }
+.map-road { fill: none; stroke: #45609f; stroke-width: 9; }
+.map-square { fill: #45609f; }
+.map-tree { fill: #5fc48f; }
+.map-empty { stroke: #6f86bf; stroke-width: 1.5; }
+.map-mine { fill: none; stroke: var(--brass); stroke-width: 5; }
+.map-me { fill: #ff5a4a; stroke: var(--snow); stroke-width: 3; }
+
+.settings-button, .settings > button {
+  border: 0;
+  border-radius: 7px;
+  background: var(--enamel);
+  padding: 9px 14px 7px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-button { position: absolute; top: 24px; right: 24px; }
+.settings-button kbd { margin: 0 0 0 0.35em; }
+.settings-button:hover, .settings > button:hover { background: #21418c; }
+
+.settings {
+  position: absolute;
+  top: 74px;
+  right: 24px;
+  width: 340px;
+  max-height: calc(100% - 98px);
+  overflow: auto;
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 7px;
+  background: var(--enamel-deep);
+}
+.settings fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
+.settings legend { padding: 0 0 8px; font-size: 1.15rem; font-weight: 700; }
+.settings label { display: flex; gap: 10px; cursor: pointer; }
+.settings label span { color: var(--frost); }
+.settings label b { display: block; color: var(--snow); }
+.settings input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--brass); }
+
+.controls { display: grid; gap: 6px; margin: 0; }
+.controls div { display: grid; grid-template-columns: 8.2rem 1fr; align-items: baseline; }
+.controls dt { font-weight: 700; }
+.controls dd { margin: 0; color: var(--frost); }
+
+.welcome {
+  position: absolute;
+  left: clamp(24px, 6vw, 88px);
+  bottom: clamp(24px, 8vh, 80px);
+  width: min(430px, calc(100% - 48px));
+  text-shadow: 0 1px 10px rgb(8 16 45 / 0.75);
+}
+.welcome h1 { margin: 0; font-size: clamp(3rem, 7vw, 5.4rem); font-weight: 850; letter-spacing: -0.035em; line-height: 0.92; }
+.welcome p { margin: 16px 0 22px; font-size: 1.15rem; }
+.welcome kbd { text-shadow: none; }
+.enter {
+  margin-bottom: 26px;
+  padding: 14px 26px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--brass);
+  color: #2b1a04;
+  font-size: 1.2rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.enter:hover { background: #ffcb69; }
+
+.stats {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 5px 10px 3px;
+  border-radius: 4px;
+  background: rgb(8 16 45 / 0.7);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+.notice { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; font-size: 1.15rem; }
+.notice p { max-width: 34rem; margin: 0; }
+
+@media (max-width: 900px) {
+  .stats { top: auto; bottom: 8px; }
+  .map { width: 120px; height: 120px; }
+  .street-sign { font-size: 1.1rem; }
+}
