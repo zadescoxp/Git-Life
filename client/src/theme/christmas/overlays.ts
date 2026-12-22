@@ -30,7 +30,11 @@ export function lightString(b: GeoBuilder, from: Vec3, to: Vec3, o: { spacing: n
     const [x, y, z] = at((i + 0.5) / n);
     const color = o.color ? o.color(i) : LIGHT.warm;
     const bulb = { mode: MODE.bulb, glow: o.glow, id: b.newId() };
-    if (o.round) b.ico(o.size, 0, x, y - o.size, z, color, bulb);
+    if (o.round) {
+      // The fat teardrop bulbs everyone's gran had.
+      b.cone(o.size * 0.8, o.size * 1.9, 6, x, y - o.size * 1.3, z, color, { ...bulb, rot: [Math.PI, 0, 0] });
+      b.cone(o.size * 0.8, o.size * 0.7, 6, x, y - o.size * 0.02, z, color, { ...bulb, rot: [0, 0, 0] });
+    }
     else b.octa(o.size, x, y - o.size, z, color, bulb);
   }
   if (!o.wire) return;
@@ -109,6 +113,19 @@ export function homeOverlay(kind: HomeKind, f: HomeFeatures, detail: 'near' | 'f
     lightString(b, from, to, { spacing: near ? (tall ? 0.6 : 0.42) : tall ? 1.1 : 0.85, sag: 0, size: near ? (tall ? 0.085 : 0.06) : 0.09, glow: 3.4 });
   }
   if (near) for (const d of f.doors) wreath(b, d.x, d.y, d.z, d.r);
+  const door = f.doors[0];
+  if (door && kind !== 'mudHut' && kind !== 'towerBase') {
+    // Light-up plastic candles either side of the step, straight out of a 1985 front garden.
+    const out = kind === 'largeHouse' ? 6.1 : door.z + 2.4;
+    for (const s of [-1, 1]) {
+      const x = door.x + s * 1.75;
+      const lit = { mode: MODE.bulb, glow: 0.95 };
+      b.cyl(0.2, 0.24, 0.2, 10, x, 0, out, P.gold, { mode: MODE.decoration });
+      b.cyl(0.15, 0.16, 0.95, 10, x, 0.2, out, '#ff3b3b', { mode: MODE.decoration });
+      b.cone(0.1, 0.34, 8, x, 1.17, out, LIGHT.bulbGold, { ...lit, glow: 2.6, id: b.newId() });
+      if (near) for (let i = 0; i < 3; i++) b.torus(0.155, 0.025, x, 0.4 + i * 0.26, out, P.cream, { mode: MODE.decoration, rot: [Math.PI / 2, 0, 0] }, 10, 4);
+    }
+  }
   return b.build();
 }
 
