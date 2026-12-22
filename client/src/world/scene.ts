@@ -1,8 +1,8 @@
-import { CITY, createRng, homeColliders, plotToWorld, SKYSCRAPER, type HomeTier, type Rng } from '@commit-city/shared';
-import type { InstanceItem } from '../gfx/instances';
+import { CITY, createRng, homeColliders, plotToWorld, SKYSCRAPER, type HomeTier, type Plot, type Rng } from '@commit-city/shared';
+import type { InstanceItem, InstanceLevel } from '../gfx/instances';
 import { LIGHT, WALL_TINTS } from '../gfx/palette';
 import type { Resident } from '../mock/residents';
-import type { SceneParts, Theme } from '../theme/types';
+import type { SceneParts, SetSpec, Theme } from '../theme/types';
 import { buildHome, homeFeatures, HOME_KINDS, type HomeKind } from './homes';
 import { bench, forSaleSign, lampPost, LAMP_HEIGHT, pine, yard } from './props';
 import { planStreets } from './streets';
@@ -11,6 +11,9 @@ import { seaward, terrainHeight } from './terrain';
 export type CityScene = SceneParts & {
   /** Where chimney smoke rises. */
   smoke: { x: number; y: number; z: number }[];
+  /** Your own home is kept out of `sets`, because it changes while the city stands still. */
+  mine: { plot: Plot; item: InstanceItem };
+  homeLevels: Record<HomeKind, InstanceLevel[]>;
 };
 
 /** Homes sit back from the street, leaving room for a front garden. */
@@ -21,11 +24,32 @@ function tintFor(tier: HomeTier, rng: Rng): string | undefined {
   return tier in WALL_TINTS ? rng.pick(WALL_TINTS[tier as keyof typeof WALL_TINTS]) : undefined;
 }
 
+/** Towers step in as they rise, like the ones on the posters. */
+function stackTower(base: InstanceItem, seed: number, floors: number) {
+  const step = (i: number) => (i < floors * 0.55 ? 1 : i < floors * 0.82 ? 0.84 : 0.7);
+  return {
+    floors: Array.from({ length: floors }, (_, i): InstanceItem => ({
+      ...base, y: SKYSCRAPER.baseHeight + i * SKYSCRAPER.floorHeight, scale: [step(i), 1, step(i)], seed: (seed % 997) + i * 14,
+    })),
+    crown: { ...base, y: SKYSCRAPER.baseHeight + floors * SKYSCRAPER.floorHeight, scale: 0.72 } as InstanceItem,
+  };
+}
+
+/** What stands on your plot: the mud hut, or a skyscraper of this many storeys to look forward to. */
+export function myHomeSets({ mine, homeLevels }: Pick<CityScene, 'mine' | 'homeLevels'>, towerFloors: number | null): SetSpec[] {
+  const set = (kind: HomeKind, items: InstanceItem[]): SetSpec => ({ name: `mine-${kind}`, items, levels: homeLevels[kind] });
+  if (towerFloors === null) return [set('mudHut', [mine.item])];
+  const base: InstanceItem = { ...mine.item, tint: WALL_TINTS.skyscraper[0], lit: 0.6 };
+  const tower = stackTower(base, mine.plot.seed, towerFloors);
+  return [set('towerBase', [base]), set('towerFloor', tower.floors), set('towerCrown', [tower.crown])];
+}
+
 export function buildScene(residents: readonly Resident[], theme: Theme): CityScene {
   const rng = createRng(CITY.seed + 1);
   const streets = planStreets();
   const seasonal = theme.scene(streets);
-  const scene: CityScene = {
+  let mine: CityScene['mine'] | null = null;
+  const scene: Omit<CityScene, 'mine' | 'homeLevels'> = {
     sets: [...seasonal.sets],
     lights: [...seasonal.lights],
     occluders: [...seasonal.occluders],
@@ -73,7 +97,8 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
     };
 
     const addHome = (kind: HomeKind, item: InstanceItem) => {
-      homes[kind].push(item);
+      if (isMe) mine = { plot, item };
+      else homes[kind].push(item);
       const f = homeFeatures(kind);
       for (const g of f.glow) {
         const p = plotToWorld(plot, g.x, g.z + HOME_SETBACK);
@@ -86,12 +111,9 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
 
     if (tier === 'skyscraper') {
       addHome('towerBase', base);
-      // Towers step in as they rise, like the ones on the posters.
-      const step = (i: number) => (i < floors * 0.55 ? 1 : i < floors * 0.82 ? 0.84 : 0.7);
-      for (let i = 0; i < floors; i++) {
-        homes.towerFloor.push({ ...base, y: SKYSCRAPER.baseHeight + i * SKYSCRAPER.floorHeight, scale: [step(i), 1, step(i)], seed: (plot.seed % 997) + i * 14 });
-      }
-      addHome('towerCrown', { ...base, y: SKYSCRAPER.baseHeight + floors * SKYSCRAPER.floorHeight, scale: 0.72 });
+      const tower = stackTower(base, plot.seed, floors);
+      homes.towerFloor.push(...tower.floors);
+      addHome('towerCrown', tower.crown);
     } else {
       addHome(tier, base);
     }
@@ -134,18 +156,16 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
     }
   }
 
+  const homeLevels = {} as Record<HomeKind, InstanceLevel[]>;
   for (const kind of HOME_KINDS) {
     const model = buildHome(kind);
     const nearOverlay = theme.homeOverlay(kind, model.features, 'near');
     const farOverlay = theme.homeOverlay(kind, model.features, 'far');
-    scene.sets.push({
-      name: `home-${kind}`,
-      items: homes[kind],
-      levels: [
-        { geometries: nearOverlay ? [model.near, nearOverlay] : [model.near], maxDistance: kind === 'apartment' ? 40 : 52, castShadow: true },
-        { geometries: farOverlay ? [model.far, farOverlay] : [model.far], maxDistance: 1000 },
-      ],
-    });
+    homeLevels[kind] = [
+      { geometries: nearOverlay ? [model.near, nearOverlay] : [model.near], maxDistance: kind === 'apartment' ? 40 : 52, castShadow: true },
+      { geometries: farOverlay ? [model.far, farOverlay] : [model.far], maxDistance: 1000 },
+    ];
+    scene.sets.push({ name: `home-${kind}`, items: homes[kind], levels: homeLevels[kind] });
   }
 
   // Street furniture.
@@ -198,5 +218,6 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
   );
 
   for (const o of scene.occluders) if (o.strength === undefined) o.strength = 0.65;
-  return scene;
+  if (!mine) throw new Error('nobody in the city is you');
+  return { ...scene, mine, homeLevels };
 }
