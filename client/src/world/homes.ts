@@ -122,12 +122,10 @@ const FEATURES: Record<Kind, HomeFeatures> = (() => {
     },
     towerFloor: { roofs: [], eaves: [], doors: [], chimneys: [], glow: [] },
     towerCrown: {
-      roofs: [{ kind: 'flat', x: 0, y: 0.5, z: 0, w: 10.6, d: 10.6 }, { kind: 'flat', x: 0, y: 4.2, z: 0, w: 7, d: 7 }],
+      roofs: [{ kind: 'flat', x: 0, y: 4.35, z: 0, w: 9.6, d: 9.6 }],
       eaves: [
         [[-5.6, 0.7, 5.6], [5.6, 0.7, 5.6]], [[-5.6, 0.7, -5.6], [5.6, 0.7, -5.6]],
         [[-5.6, 0.7, -5.6], [-5.6, 0.7, 5.6]], [[5.6, 0.7, -5.6], [5.6, 0.7, 5.6]],
-        [[-3.7, 4.4, 3.7], [3.7, 4.4, 3.7]], [[-3.7, 4.4, -3.7], [3.7, 4.4, -3.7]],
-        [[-3.7, 4.4, -3.7], [-3.7, 4.4, 3.7]], [[3.7, 4.4, -3.7], [3.7, 4.4, 3.7]],
       ],
       doors: [],
       chimneys: [],
@@ -354,6 +352,17 @@ const BUILD: Record<Kind, (b: GeoBuilder, detail: boolean) => void> = {
         }
       }
     }
+    // Seaside deco: a shade over every row of windows, and a stepped crest with neon up both sides.
+    for (let floor = 1; floor < APARTMENT_FLOORS; floor++) {
+      b.box(12.7, 0.13, 10.7, 0, floor * 3 + 3.32, 0, P.trim, { mode: MODE.bare });
+      if (detail) b.box(12.04, 0.12, 10.04, 0, floor * 3 + 1.12, 0, '#ffffff', { mode: MODE.bare });
+    }
+    for (const s of [-1, 1]) {
+      b.box(0.4, top - 1.9, 0.6, s * 1.15, 3.4, 5.15, P.trim, { mode: MODE.bare });
+      b.box(0.1, top - 2.4, 0.08, s * 1.15, 3.7, 5.5, s > 0 ? '#ff5f9e' : '#3fe0e8', { mode: MODE.lamp, glow: 1.9 });
+    }
+    for (let i = 0; i < 4; i++) b.box(5.4 - i * 1.25, 0.75, 0.6, 0, top + 0.3 + i * 0.7, 4.95, i % 2 ? P.trim : '#ffffff', { mode: MODE.bare, tint: i % 2 ? 0 : 1 });
+    b.ball(0.5, 0, top + 3.55, 4.95, '#ffffff', { mode: MODE.chrome }, undefined, detail ? 16 : 8);
     door(b, detail, 0, 5.06, 1.9, 2.5, P.green, P.trim, 0.1);
     b.box(4.2, 0.25, 1.6, 0, 3.1, 5.75, P.red);
     if (detail) {
@@ -372,6 +381,12 @@ const BUILD: Record<Kind, (b: GeoBuilder, detail: boolean) => void> = {
     b.box(12, h, 12, 0, 0, 0, P.concrete, { tint: 0.7, mode: MODE.bare });
     b.box(12.3, 0.6, 12.3, 0, 0, 0, P.stoneDark);
     b.box(12.4, 0.45, 12.4, 0, h - 0.45, 0, P.trim);
+    // Candy-striped plinth and a toy-block arch with an oversized keystone over the door.
+    for (let i = 0; i < 4; i++) b.box(12.06, 0.36, 12.06, 0, 0.75 + i * 1.32, 0, '#ffffff', { tint: 0.35, mode: MODE.bare });
+    halfDisc(b, 2.95, 0.5, 4.2, 6.1, 0, P.trim, detail);
+    halfDisc(b, 2.3, 0.6, 4.2, 6.1, 0, '#e0312f', detail);
+    halfDisc(b, 1.6, 0.7, 4.2, 6.1, 0, '#ffd06a', detail);
+    b.box(0.9, 2.2, 0.95, 0, 5.4, 6.1, P.trim, { mode: MODE.bare });
     for (let i = 0; i < 4; i++) {
       const t = -4.35 + i * 2.9;
       for (let side = 0; side < 4; side++) {
@@ -408,20 +423,42 @@ const BUILD: Record<Kind, (b: GeoBuilder, detail: boolean) => void> = {
     }
   },
 
-  towerCrown(b) {
+  /** The part you see from across town: a temple front on every side, steps, and a chrome ball. */
+  towerCrown(b, detail) {
     b.box(11.2, 0.5, 11.2, 0, 0, 0, P.trim);
-    b.box(7, 3.7, 7, 0, 0.5, 0, P.concrete, { tint: 1, mode: MODE.bare });
+    b.box(9.6, 3.7, 9.6, 0, 0.5, 0, P.concrete, { tint: 1, mode: MODE.bare });
+    b.box(10, 0.4, 10, 0, 4, 0, P.trim);
     for (let side = 0; side < 4; side++) {
       const a = (side * Math.PI) / 2;
-      for (const t of [-2.1, 0, 2.1]) pane(b, false, Math.sin(a) * 3.52 + Math.cos(a) * t, 2.4, Math.cos(a) * 3.52 - Math.sin(a) * t, a, 1.4, 2.3, { frame: P.metal, glow: 2.4 });
+      b.group([0, 0, 0], a, () => {
+        for (const x of [-3.4, -1.15, 1.15, 3.4]) b.cyl(0.42, 0.42, 3.5, detail ? 10 : 6, x, 0.5, 4.9, P.trim, { mode: MODE.bare });
+        for (const x of [-2.27, 0, 2.27]) pane(b, false, x, 2.2, 4.86, 0, 1.3, 2.5, { frame: P.metal, glow: 2.4 });
+      });
+      halfDisc(b, 4, 0.7, 4.4, 4.5, a, P.trim, detail);
+      halfDisc(b, 3.2, 0.85, 4.4, 4.5, a, '#e0312f', detail);
+      halfDisc(b, 2.2, 1, 4.4, 4.5, a, '#ffd06a', detail, { mode: MODE.lamp, glow: 1.5 });
+      b.group([0, 0, 0], a, () => b.box(0.9, 2.4, 1.3, 0, 6.6, 4.5, P.trim, { mode: MODE.bare }));
     }
-    b.box(7.4, 0.3, 7.4, 0, 4, 0, P.trim);
-    b.box(4, 2, 4, 0, 4.2, 0, P.concrete, { tint: 1, mode: MODE.bare });
-    b.cone(2.95, 3, 4, 0, 7.7, 0, P.roofSlate, { rot: [0, Math.PI / 4, 0] });
-    b.cyl(0.06, 0.16, 5.5, 6, 0, 8.9, 0, P.metal);
-    b.ico(0.32, 1, 0, 14.5, 0, P.red, { mode: MODE.beacon, glow: 5 });
+    for (let i = 0; i < 3; i++) b.box(6.4 - i * 1.7, 1.7, 6.4 - i * 1.7, 0, 4.4 + i * 1.7, 0, i % 2 ? P.trim : P.concrete, { tint: i % 2 ? 0 : 1 });
+    b.cyl(0.3, 0.5, 1.6, 8, 0, 9.4, 0, P.trim, { mode: MODE.bare });
+    b.ball(1.5, 0, 12.2, 0, '#ffffff', { mode: MODE.chrome }, undefined, detail ? 20 : 12);
+    b.ico(0.32, 1, 0, 14, 0, P.red, { mode: MODE.beacon, glow: 5 });
   },
 };
+
+/** A half-round gable, flat side down, on the wall that faces `yaw`. */
+function halfDisc(b: GeoBuilder, r: number, depth: number, y: number, z: number, yaw: number, color: string, detail: boolean, o: { mode: number; glow?: number } = { mode: MODE.bare }) {
+  const n = detail ? 14 : 8;
+  b.group([0, y, z], yaw, () => {
+    const f = depth / 2;
+    for (let i = 0; i < n; i++) {
+      const [a0, a1] = [(i / n) * Math.PI, ((i + 1) / n) * Math.PI];
+      const [x0, y0, x1, y1] = [Math.cos(a0) * r, Math.sin(a0) * r, Math.cos(a1) * r, Math.sin(a1) * r];
+      b.tris([0, 0, f, x0, y0, f, x1, y1, f, 0, 0, -f, x1, y1, -f, x0, y0, -f], color, o);
+      b.tris([x0, y0, f, x0, y0, -f, x1, y1, -f, x0, y0, f, x1, y1, -f, x1, y1, f], color, o);
+    }
+  });
+}
 
 export type HomeKind = Kind;
 export const HOME_KINDS = Object.keys(BUILD) as Kind[];
