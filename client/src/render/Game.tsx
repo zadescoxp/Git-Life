@@ -6,13 +6,14 @@ import { cityUniforms } from '../gfx/uniforms';
 import type { PresenceSource } from '../mock/townsfolk';
 import type { Resident } from '../mock/residents';
 import { input } from '../sim/input';
-import type { PlayerPhysics } from '../sim/physics';
+import type { CityPhysics } from '../sim/physics';
 import { angleDelta, LOCAL_ID, players } from '../state/players';
+import { stickers } from '../state/stickers';
 import { useUi, type NearbyHome } from '../state/ui';
 import { FRAME } from './order';
 
 /** Steps the world, then places the camera. Nothing here draws. */
-export function Game({ physics, presence, residents }: { physics: PlayerPhysics; presence: PresenceSource; residents: readonly Resident[] }) {
+export function Game({ physics, presence, residents }: { physics: CityPhysics; presence: PresenceSource; residents: readonly Resident[] }) {
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => input.attach(canvas), [canvas]);
   const place = useRef(0);
@@ -20,6 +21,8 @@ export function Game({ physics, presence, residents }: { physics: PlayerPhysics;
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     cityUniforms.uTime.value += dt;
+    const mine = players.entries.get(LOCAL_ID)!;
+    mine.profile.character = useUi.getState().character;
     players.set(LOCAL_ID, physics.update(dt, input.read(), input.look.yaw));
     presence.update(dt);
     players.ease(dt, LOCAL_ID);
@@ -29,6 +32,7 @@ export function Game({ physics, presence, residents }: { physics: PlayerPhysics;
       place.current = 0.25;
       const me = players.entries.get(LOCAL_ID)!.state;
       useUi.getState().setPlace(streetAt(me.x, me.z), nearbyHome(residents, me.x, me.z));
+      useUi.getState().setHands(physics.hint(), stickers.next);
     }
   }, FRAME.simulate);
 
@@ -50,10 +54,10 @@ function nearbyHome(residents: readonly Resident[], x: number, z: number): Nearb
   return null;
 }
 
-function useFollowCamera(physics: PlayerPhysics) {
+function useFollowCamera(physics: CityPhysics) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const rig = useMemo(() => ({
-    focus: new Vector3(), ready: false, reach: 6, fov: 55, yaw: Math.PI, pitch: 0.16, dir: new Vector3(), at: new Vector3(),
+    focus: new Vector3(), ready: false, reach: 3.9, fov: 46, side: -0.95, yaw: Math.PI, pitch: 0.16, dir: new Vector3(), at: new Vector3(),
   }), []);
 
   useFrame((_, rawDt) => {
@@ -73,7 +77,7 @@ function useFollowCamera(physics: PlayerPhysics) {
     rig.yaw += angleDelta(rig.yaw, look.yaw) * quick;
     rig.pitch += (look.pitch - rig.pitch) * quick;
 
-    const targetY = me.y + 1.42;
+    const targetY = me.y + 1.52;
     if (!rig.ready) {
       rig.focus.set(me.x, targetY, me.z);
       rig.ready = true;
@@ -87,24 +91,35 @@ function useFollowCamera(physics: PlayerPhysics) {
 
     const cp = Math.cos(rig.pitch);
     rig.dir.set(-Math.sin(rig.yaw) * cp, Math.sin(rig.pitch), -Math.cos(rig.yaw) * cp);
-    const clear = physics.clearDistance(rig.focus, rig.dir, look.distance);
+    // On the start screen the camera comes in close, to show off whoever you picked.
+    const clear = physics.clearDistance(rig.focus, rig.dir, started ? look.distance : 3.9);
     // Pull in at once so a wall never cuts across the view; ease back out.
     rig.reach = clear < rig.reach ? clear : rig.reach + (clear - rig.reach) * (1 - Math.exp(-4 * dt));
     camera.position.copy(rig.focus).addScaledVector(rig.dir, rig.reach);
     camera.position.y = Math.max(camera.position.y, 0.3);
 
     // Slightly over the shoulder, so the player doesn't cover what they're walking towards.
-    const shoulder = 0.35 * Math.min(1, rig.reach / 4);
+    // On the start screen it moves right over, so the title has the left half to itself.
+    rig.side += ((started ? 0.38 : wide(camera.aspect) ? -0.95 : 0) - rig.side) * (1 - Math.exp(-4 * dt));
+    const shoulder = rig.side * Math.min(1, rig.reach / 4);
     camera.position.x += -Math.cos(rig.yaw) * shoulder;
     camera.position.z += Math.sin(rig.yaw) * shoulder;
-    camera.lookAt(rig.focus.x - Math.cos(rig.yaw) * shoulder, rig.focus.y + 0.25, rig.focus.z + Math.sin(rig.yaw) * shoulder);
+    camera.lookAt(rig.focus.x - Math.cos(rig.yaw) * shoulder, rig.focus.y + (started ? 0.25 : -0.28), rig.focus.z + Math.sin(rig.yaw) * shoulder);
 
-    const fov = 55 + MathUtils.smoothstep(me.speed, 3.6, 7.4) * 6;
+    const fov = (started ? 55 : 46) + MathUtils.smoothstep(me.speed, 3.6, 7.4) * 6;
     rig.fov += (fov - rig.fov) * (1 - Math.exp(-5 * dt));
     if (Math.abs(camera.fov - rig.fov) > 0.01) {
       camera.fov = rig.fov;
       camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld();
+    camera.getWorldDirection(rig.at);
+    // Aim from beside your own head, so you can never hit yourself.
+    physics.aim = {
+      from: { x: camera.position.x + rig.at.x * rig.reach, y: camera.position.y + rig.at.y * rig.reach, z: camera.position.z + rig.at.z * rig.reach },
+      dir: { x: rig.at.x, y: rig.at.y, z: rig.at.z },
+    };
   }, FRAME.camera);
 }
+
+const wide = (aspect: number) => aspect > 1.15;
