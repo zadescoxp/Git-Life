@@ -34,6 +34,8 @@ export type Collider = {
 };
 
 export const SKYSCRAPER = { baseHeight: 6.4, floorHeight: 3.2, minFloors: 10, maxFloors: 26 };
+/** The lobby and the crown, on top of the repeated storeys, when telling people how tall a tower is. */
+export const SKYSCRAPER_EXTRA_FLOORS = 3;
 export const APARTMENT_FLOORS = 5;
 
 const box = (hx: number, height: number, hz: number, x = 0, z = 0, y = 0): Collider => ({
