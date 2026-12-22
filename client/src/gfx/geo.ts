@@ -19,6 +19,8 @@ export const MODE = {
   decoration: 5,
   /** Red aircraft light on towers. */
   beacon: 6,
+  /** Poster chrome, tinted by the vertex colour. */
+  chrome: 7,
 } as const;
 
 export type PartOptions = {
