@@ -5,7 +5,7 @@ import { LIGHT, PALETTE as P } from '../../gfx/palette';
 import { pine } from '../../world/props';
 import type { StreetPlan } from '../../world/streets';
 import type { SceneParts, Theme } from '../types';
-import { BIG_TREE, bigTree, gateArch, giftBox, marketStall, snowDrift, snowman } from './market';
+import { BIG_TREE, bigTree, gateArch, marketStall, snowDrift } from './market';
 import { homeOverlay, lampOverlay, lightString } from './overlays';
 
 const FROST = 0.62;
@@ -13,7 +13,7 @@ const STALL_RADIUS = 18.6;
 
 function scene(streets: StreetPlan): SceneParts {
   const rng = createRng(1224);
-  const parts: SceneParts = { sets: [], lights: [], occluders: [], colliders: [] };
+  const parts: SceneParts = { sets: [], lights: [], occluders: [], colliders: [], props: [], stickers: [] };
   const at = (angle: number, radius: number) => ({ x: Math.cos(angle) * radius, z: Math.sin(angle) * radius });
   const facingIn = (p: { x: number; z: number }) => Math.atan2(-p.x, -p.z);
   const step = (Math.PI * 2) / CITY.avenueCount;
@@ -41,8 +41,21 @@ function scene(streets: StreetPlan): SceneParts {
   // Market stalls, two between each pair of avenues, facing the tree.
   const stalls: InstanceItem[][] = [[], [], []];
   const awnings = [P.red, P.green, P.red, '#2f5fa8', P.red, P.green];
-  const giftSpots: { x: number; z: number; spread: number; count: number }[] = [];
+  const giftSpots: { x: number; z: number; yaw: number; size: number }[] = [];
   let stallIndex = 0;
+  /** Each stall's counter and side walls have picked up a few stickers over the years. */
+  const addStickers = (p: { x: number; z: number }, yaw: number, seed: number) => {
+    const put = (lx: number, ly: number, lz: number, nx: number, nz: number, size: number, art: number) => {
+      const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+      parts.stickers.push({
+        art: art % 16, x: p.x + lx * c + lz * s, y: ly, z: p.z - lx * s + lz * c, nx: nx * c + nz * s, ny: 0, nz: -nx * s + nz * c,
+        spin: rng.range(-0.35, 0.35), size,
+      });
+    };
+    for (const i of [0, 2]) put(-1.25 + i * 1.25 + rng.range(-0.2, 0.2), rng.range(0.4, 0.58), 1.035, 0, 1, rng.range(0.5, 0.62), seed * 3 + i);
+    for (const side of [-1, 1]) put(side * 1.726, rng.range(0.45, 0.6), rng.range(-0.4, 0.4), side, 0, rng.range(0.55, 0.72), seed * 5 + side + 8);
+    put(rng.range(-0.8, 0.8), rng.range(1.2, 1.7), -1.095, 0, -1, 1.1, seed * 7 + 3);
+  };
   for (let k = 0; k < CITY.avenueCount; k++) {
     const a = avenueAngle(k);
     for (const o of [step * 0.31, step * 0.69]) {
@@ -54,7 +67,8 @@ function scene(streets: StreetPlan): SceneParts {
       parts.colliders.push({ shape: 'box', ...p, y: 0, hx: 1.9, hz: 1.2, height: 3, yaw, blocksCamera: true });
       parts.occluders.push({ ...p, yaw, hx: 1.8, hz: 1.1 });
       const beside = at(a + o + (o < step / 2 ? 0.155 : -0.155), STALL_RADIUS - 0.1);
-      giftSpots.push({ ...beside, spread: 0.65, count: 3 });
+      giftSpots.push({ ...beside, yaw, size: 0 });
+      addStickers(p, yaw, stallIndex);
       stallIndex += 1;
     }
   }
@@ -91,47 +105,58 @@ function scene(streets: StreetPlan): SceneParts {
     ],
   });
 
-  // Presents under the tree and by the stalls.
-  for (let i = 0; i < 16; i++) {
-    const p = at((i / 16) * Math.PI * 2 + rng.range(-0.08, 0.08), rng.range(6.5, 7.3));
-    if (distanceToAvenue(p.x, p.z).distance < 1.6) continue;
-    giftSpots.push({ ...p, spread: 0.7, count: rng.int(2, 4) });
+  // Presents round the tree, by the stalls, and stacked inside each arch. Every one is loose.
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2 + rng.range(-0.05, 0.05);
+    const p = at(angle, rng.range(7, 7.5));
+    if (distanceToAvenue(p.x, p.z).distance < 1.4) continue;
+    giftSpots.push({ ...p, yaw: facingIn(p), size: i % 3 === 0 ? 1 : 0 });
   }
-  const papers = [P.red, P.green, '#3f6fc4', P.gold, '#e9edfb', '#a83a56'];
-  const gifts: InstanceItem[][] = [[], []];
+  for (let k = 0; k < CITY.avenueCount; k++) {
+    const p = at(avenueAngle(k) + (k % 2 ? 0.2 : -0.2), 21.4);
+    giftSpots.push({ ...p, yaw: facingIn(p), size: 2 });
+  }
+  const papers = ['#e0312f', '#1f8f63', '#3a78e8', '#ff7fae', '#7a4fe0', '#1fa59a'];
   for (const spot of giftSpots) {
-    let stack = 0;
-    for (let i = 0; i < spot.count; i++) {
-      const s = rng.range(0.6, 1.15) * (i === spot.count - 1 && spot.count > 2 ? 0.7 : 1);
-      const onTop = i === spot.count - 1 && spot.count > 2;
-      const angle = rng.range(0, 6.3);
-      gifts[rng.int(0, 1)]!.push({
-        x: spot.x + (onTop ? 0 : Math.cos(angle + i * 2.4) * spot.spread * 0.7),
-        z: spot.z + (onTop ? 0 : Math.sin(angle + i * 2.4) * spot.spread * 0.7),
-        y: onTop ? stack : 0,
-        yaw: rng.range(0, 1.5),
-        scale: s,
-        tint: rng.pick(papers),
-      });
-      stack = Math.max(stack, 0.7 * s);
+    // Bricklaid rows: 2-1, or 3-2-1 for the big stacks. Each row rests on the one below.
+    const rows = spot.size === 2 ? 3 : 2;
+    const s = spot.size === 1 ? 1.08 : rng.range(0.78, 0.95);
+    const wide = 0.95 * s;
+    for (let row = 0; row < rows; row++) {
+      const n = rows - row;
+      for (let i = 0; i < n; i++) {
+        const along = (i - (n - 1) / 2) * wide;
+        parts.props.push({
+          kind: rng.chance(0.5) ? 'giftGold' : 'giftCream',
+          x: spot.x + Math.cos(spot.yaw) * along,
+          y: (0.36 + row * 0.725) * s,
+          z: spot.z - Math.sin(spot.yaw) * along,
+          yaw: spot.yaw + rng.range(-0.05, 0.05),
+          scale: s,
+          tint: rng.pick(papers),
+        });
+      }
     }
-    parts.occluders.push({ x: spot.x, z: spot.z, yaw: 0, hx: spot.spread, hz: 0, round: true, strength: 0.5 });
-    parts.colliders.push({ shape: 'cylinder', x: spot.x, y: 0, z: spot.z, hx: spot.spread + 0.1, hz: 0, height: 0.8 });
+    parts.occluders.push({ x: spot.x, z: spot.z, yaw: spot.yaw, hx: (wide * rows) / 2, hz: 0.4 * s, strength: 0.4 });
   }
-  gifts.forEach((items, i) =>
-    parts.sets.push({ name: `gifts-${i}`, items, levels: [{ geometries: [giftBox(i ? P.cream : P.gold)], maxDistance: 32, castShadow: true }] }),
-  );
 
-  // Snowmen: a few in the square, one or two along each ring road.
-  const snowmen: InstanceItem[] = [];
+  // Giant chrome baubles that somebody forgot to hang.
+  const chrome = ['#ff5a5a', '#ffd24a', '#7fe8d8', '#ff8fc8', '#8fb4ff', '#ffffff'];
+  for (let i = 0; i < 9; i++) {
+    const p = at(i * 2.4 + 0.5, 9.4 + (i % 3) * 1.3);
+    const scale = rng.range(0.75, 1.25);
+    parts.props.push({ kind: 'bauble', ...p, y: 0.42 * scale, scale, tint: chrome[i % chrome.length] });
+  }
+
+  // Snowmen: a few in the square, one or two along each ring road. Three loose pieces each.
   const scarves = [P.red, P.green, P.blue, P.gold];
+  let built = 0;
   const addSnowman = (p: { x: number; z: number }, yaw: number, scale: number) => {
-    snowmen.push({ ...p, yaw, scale, tint: scarves[snowmen.length % scarves.length] });
-    parts.occluders.push({ ...p, yaw: 0, hx: 0.5 * scale, hz: 0, round: true, strength: 0.55 });
-    parts.colliders.push({ shape: 'cylinder', ...p, y: 0, hx: 0.55 * scale, hz: 0, height: 2 * scale });
+    const tint = scarves[built++ % scarves.length];
+    for (const [kind, y] of [['snowmanBase', 0.42], ['snowmanBody', 1.142], ['snowmanHead', 1.714]] as const) parts.props.push({ kind, ...p, y: y * scale, yaw, scale, tint });
   };
   for (const k of [0, 1, 3, 4]) {
-    const p = at(avenueAngle(k) + (k % 2 ? 0.3 : -0.3), 13.2);
+    const p = at(avenueAngle(k) + (k % 2 ? 0.3 : -0.3), 13.4);
     addSnowman(p, Math.atan2(p.x, p.z) + rng.range(-0.4, 0.4), rng.range(0.95, 1.2));
   }
   for (const ring of RING_ROADS.slice(1)) {
@@ -140,7 +165,6 @@ function scene(streets: StreetPlan): SceneParts {
       addSnowman(p, Math.atan2(p.x, p.z) + (Math.hypot(p.x, p.z) > ring.radius ? Math.PI : 0), rng.range(0.8, 1.05));
     }
   }
-  parts.sets.push({ name: 'snowmen', items: snowmen, levels: [{ geometries: [snowman()], maxDistance: 85, castShadow: true }] });
 
   // Two lit pines flank each arch.
   const gateTrees: InstanceItem[] = [];
@@ -221,15 +245,29 @@ function scene(streets: StreetPlan): SceneParts {
 export const christmasTheme: Theme = {
   id: 'christmas',
   name: 'Christmas',
-  sky: { zenith: '#091538', mid: '#1a3272', horizon: '#4a64a8', glow: '#c07a5c', glowDirection: [-0.45, 0, -1], stars: 1 },
-  moon: { color: '#a3bcff', intensity: 1.75 },
-  ambient: { sky: '#5b7ad0', ground: '#39406f', intensity: 1.15 },
-  fogDensity: 0.0052,
-  ground: { snow: 1, snowColor: '#dfe8ff', grassColor: '#39543f' },
+  day: {
+    sky: { zenith: '#0b3fae', mid: '#1f6ad6', horizon: '#93cdf0', glow: '#ffd9b8' },
+    light: [1.18, 1.1, 0.98],
+    shade: [0.47, 0.45, 0.8],
+    cloud: { lit: '#fffaf0', mid: '#e6d6ee', shade: '#a99ddb' },
+    water: { deep: '#0c3a9c', shallow: '#23a6a8' },
+    lamps: 0.12,
+    fogDensity: 0.0022,
+  },
+  night: {
+    sky: { zenith: '#05061a', mid: '#0f1a55', horizon: '#33449f', glow: '#5a1f5a' },
+    light: [0.44, 0.52, 0.98],
+    shade: [0.13, 0.15, 0.4],
+    cloud: { lit: '#4a5fc0', mid: '#28367f', shade: '#161d55' },
+    water: { deep: '#070a2a', shallow: '#123a6b' },
+    lamps: 0.95,
+    fogDensity: 0.0036,
+  },
+  ground: { snow: 1, snowColor: '#f4f2ff', grassColor: '#39543f' },
   frost: FROST,
   snowfall: true,
-  greeting: "It's snowing and the market is open.",
-  halos: [{ x: 0, y: 11, z: 0, size: 46, color: [1, 0.5, 0.2], strength: 0.16 }],
+  greeting: "You came a long way for this. The market is open and it's snowing.",
+  halos: [{ x: 0, y: 11, z: 0, size: 46, color: [1, 0.5, 0.2], strength: 0.1 }],
   decorated: 0.8,
   homeOverlay,
   lampOverlay,
