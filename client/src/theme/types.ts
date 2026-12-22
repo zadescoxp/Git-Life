@@ -2,6 +2,8 @@ import type { Collider } from '@commit-city/shared';
 import type { BufferGeometry } from 'three';
 import type { BakedLight, Occluder } from '../gfx/bake';
 import type { InstanceItem, InstanceLevel } from '../gfx/instances';
+import type { Sticker } from '../state/stickers';
+import type { PropSpec } from '../toys/catalog';
 import type { HomeFeatures, HomeKind } from '../world/homes';
 import type { StreetPlan } from '../world/streets';
 
@@ -21,6 +23,23 @@ export type SceneParts = {
   lights: BakedLight[];
   occluders: Occluder[];
   colliders: WorldCollider[];
+  /** Things that can be pushed, carried and thrown. */
+  props: PropSpec[];
+  /** Stickers already in town. */
+  stickers: Sticker[];
+};
+
+/** The look of one time of day. The sky, both light tones, the clouds and the sea all come from here. */
+export type Hour = {
+  sky: { zenith: string; mid: string; horizon: string; glow: string };
+  /** Direct light and shadow. Surfaces are multiplied by one or the other. */
+  light: [number, number, number];
+  shade: [number, number, number];
+  cloud: { lit: string; mid: string; shade: string };
+  water: { deep: string; shallow: string };
+  /** Strength of street lamps and windows on their surroundings. */
+  lamps: number;
+  fogDensity: number;
 };
 
 /**
@@ -30,10 +49,8 @@ export type SceneParts = {
 export type Theme = {
   id: string;
   name: string;
-  sky: { zenith: string; mid: string; horizon: string; glow: string; glowDirection: [number, number, number]; stars: number };
-  moon: { color: string; intensity: number };
-  ambient: { sky: string; ground: string; intensity: number };
-  fogDensity: number;
+  day: Hour;
+  night: Hour;
   ground: { snow: number; snowColor: string; grassColor: string };
   /** 0 to 1: how white the tips of the pines are. */
   frost: number;
