@@ -12,6 +12,7 @@
     "@commit-city/shared": "^0.1.0",
     "@dimforge/rapier3d-compat": "^0.21.0",
     "@fontsource-variable/overpass": "^5.3.1",
+    "@fontsource/chango": "^5.3.1",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
     "postprocessing": "^6.39.6",
