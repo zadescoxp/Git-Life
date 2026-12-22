@@ -1,22 +1,38 @@
-import { streetAt, HOME_NAMES, worldToPlot } from '@commit-city/shared';
+import { streetAt, HOME_NAMES, plotToWorld, SKYSCRAPER_EXTRA_FLOORS, worldToPlot, type PlayerState, type Plot } from '@commit-city/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
-import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { cityUniforms } from '../gfx/uniforms';
 import type { PresenceSource } from '../mock/townsfolk';
 import type { Resident } from '../mock/residents';
 import { input } from '../sim/input';
 import type { CityPhysics } from '../sim/physics';
 import { angleDelta, LOCAL_ID, players } from '../state/players';
+import { usePreview } from '../state/preview';
 import { stickers } from '../state/stickers';
 import { useUi, type NearbyHome } from '../state/ui';
 import { FRAME } from './order';
+import { DOORSTEP, plotShot } from './shots';
+
+/** On Mainline Avenue with the tree behind you, facing the camera until you set off. */
+export const SPAWN: PlayerState = { x: 0.6, y: 0, z: 36, yaw: 0.25, speed: 0, grounded: true };
 
 /** Steps the world, then places the camera. Nothing here draws. */
-export function Game({ physics, presence, residents }: { physics: CityPhysics; presence: PresenceSource; residents: readonly Resident[] }) {
+type GameProps = { physics: CityPhysics; presence: PresenceSource; residents: readonly Resident[]; plot: Plot };
+
+export function Game({ physics, presence, residents, plot }: GameProps) {
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => input.attach(canvas), [canvas]);
   const place = useRef(0);
+
+  // Looking someone up moves them to their own pavement. Going back returns them to the square.
+  useEffect(() => usePreview.subscribe((now, before) => {
+    const [found, was] = [now.lookup.phase === 'found', before.lookup.phase === 'found'];
+    if (found === was || useUi.getState().started) return;
+    const at = found ? { ...plotToWorld(plot, DOORSTEP.x, DOORSTEP.z), yaw: plot.yaw } : SPAWN;
+    physics.teleport(at.x, at.z, at.yaw);
+    input.look.yaw = found ? plot.yaw : Math.PI;
+  }), [physics, plot]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
@@ -36,7 +52,7 @@ export function Game({ physics, presence, residents }: { physics: CityPhysics; p
     }
   }, FRAME.simulate);
 
-  useFollowCamera(physics);
+  useCityCamera(physics, plot);
   return null;
 }
 
@@ -46,18 +62,27 @@ function nearbyHome(residents: readonly Resident[], x: number, z: number): Nearb
     const p = worldToPlot(r.plot, x, z);
     if (Math.abs(p.x) > r.plot.width / 2 || Math.abs(p.z) > r.plot.depth / 2 + 2.2) continue;
     const address = r.plot.address;
-    if (r.isMe) return { address, title: 'Your mud hut', detail: 'Every skyscraper started like this.' };
+    if (r.isMe) {
+      const { lookup } = usePreview.getState();
+      const detail = lookup.phase === 'found' ? `Previewing as ${lookup.preview.username}` : 'Every skyscraper started like this.';
+      return { address, title: 'Your mud hut', detail };
+    }
     if (!r.tier) return { address, title: 'Empty plot', detail: 'Plots go on sale in Phase 3.' };
-    const floors = r.tier === 'skyscraper' ? `, ${r.floors + 3} floors` : '';
+    const floors = r.tier === 'skyscraper' ? `, ${r.floors + SKYSCRAPER_EXTRA_FLOORS} floors` : '';
     return { address, title: `${HOME_NAMES[r.tier]}${floors}`, detail: `Home of ${r.owner}` };
   }
   return null;
 }
 
-function useFollowCamera(physics: CityPhysics) {
+function useCityCamera(physics: CityPhysics, plot: Plot) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const rig = useMemo(() => ({
-    focus: new Vector3(), ready: false, reach: 3.9, fov: 46, side: -0.95, yaw: Math.PI, pitch: 0.16, dir: new Vector3(), at: new Vector3(),
+    focus: new Vector3(), ready: false, last: new Vector3(0.6, 3, 47), lastTurn: new Quaternion(), reach: 3.9, fov: 46, side: -0.95, yaw: Math.PI, pitch: 0.16, dir: new Vector3(), at: new Vector3(),
+  }), []);
+  // A move between two views. The camera leaves from wherever it was, even halfway through the last move.
+  const flight = useMemo(() => ({
+    view: 'square', t: 1, seconds: 1, lift: 0, from: new Vector3(), turn: new Quaternion(), shot: null as ReturnType<typeof plotShot> | null,
+    look: new Matrix4(), aim: new Quaternion(),
   }), []);
 
   useFrame((_, rawDt) => {
@@ -112,6 +137,32 @@ function useFollowCamera(physics: CityPhysics) {
       camera.fov = rig.fov;
       camera.updateProjectionMatrix();
     }
+
+    const { lookup, view: home } = usePreview.getState();
+    const view = started ? 'playing' : lookup.phase === 'found' ? `plot-${home}-${lookup.preview.towerFloors}` : 'square';
+    if (view !== flight.view) {
+      flight.view = view;
+      flight.shot = !started && lookup.phase === 'found' ? plotShot(plot, home === 'tower' ? lookup.preview.towerFloors : null, wide(camera.aspect), physics) : null;
+      flight.from.copy(rig.last);
+      flight.turn.copy(rig.lastTurn);
+      const far = flight.from.distanceTo(flight.shot?.position ?? camera.position);
+      flight.lift = far > 60 ? Math.min(36, far * 0.28) : 0;
+      flight.seconds = far > 60 ? 2.2 : 1.1;
+      flight.t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
+    }
+    if (flight.shot) {
+      camera.position.copy(flight.shot.position);
+      camera.quaternion.setFromRotationMatrix(flight.look.lookAt(flight.shot.position, flight.shot.target, camera.up));
+    }
+    if (flight.t < 1) {
+      flight.t = Math.min(1, flight.t + dt / flight.seconds);
+      const e = MathUtils.smootherstep(flight.t, 0, 1);
+      camera.position.lerpVectors(flight.from, camera.position, e);
+      camera.position.y += Math.sin(Math.PI * e) * flight.lift;
+      camera.quaternion.copy(flight.aim.copy(flight.turn).slerp(camera.quaternion, e));
+    }
+    rig.last.copy(camera.position);
+    rig.lastTurn.copy(camera.quaternion);
     camera.updateMatrixWorld();
     camera.getWorldDirection(rig.at);
     // Aim from beside your own head, so you can never hit yourself.
