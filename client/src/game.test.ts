@@ -9,7 +9,8 @@ import { MockTownsfolk } from './mock/townsfolk';
 import { isGift } from './toys/catalog';
 import { christmasTheme } from './theme/christmas';
 import { plainTheme } from './theme/plain';
-import { buildScene, HOME_SETBACK, type CityScene } from './world/scene';
+import { DOORSTEP, plotShot } from './render/shots';
+import { buildScene, HOME_SETBACK, myHomeSets, type CityScene } from './world/scene';
 
 const SPAWN: PlayerState = { x: 0.6, y: 0, z: 40, yaw: Math.PI, speed: 0, grounded: true };
 const still: Intent = { forward: 0, strafe: 0, run: false, jump: false };
@@ -57,6 +58,38 @@ describe('city plan', () => {
     const mine = residents.filter((r) => r.isMe);
     expect(mine).toHaveLength(1);
     expect(mine[0]!.tier).toBe('mudHut');
+  });
+});
+
+describe('your plot', () => {
+  it('shows one hut, or one tower of the height the server gave', () => {
+    const count = (floors: number | null) => Object.fromEntries(myHomeSets(scene, floors).map((s) => [s.name, s.items.length]));
+    expect(count(null)).toEqual({ 'mine-mudHut': 1 });
+    expect(count(17)).toEqual({ 'mine-towerBase': 1, 'mine-towerFloor': 17, 'mine-towerCrown': 1 });
+    const huts = residents.filter((r) => r.tier === 'mudHut').length;
+    expect(scene.sets.find((s) => s.name === 'home-mudHut')!.items).toHaveLength(huts - 1);
+  });
+
+  it('can be seen in full from the start screen, whatever the height', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    const { plot } = scene.mine;
+    for (const floors of [null, 10, 18, 26]) {
+      const { position, target } = plotShot(plot, floors, true, p);
+      const d = position.distanceTo(target);
+      const dir = position.clone().sub(target).normalize();
+      expect(p.clearDistance(target, dir, d), `${floors} floors`).toBeGreaterThan(d * 0.98);
+    }
+  });
+
+  it('gives you and the camera room outside your gate', async () => {
+    const at = plotToWorld(scene.mine.plot, DOORSTEP.x, DOORSTEP.z);
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    p.teleport(at.x, at.z, scene.mine.plot.yaw);
+    let s = p.update(1 / 60, still, 0);
+    for (let i = 0; i < 60; i++) s = p.update(1 / 60, still, 0);
+    expect(Math.hypot(s.x - at.x, s.z - at.z)).toBeLessThan(0.1);
+    const yaw = scene.mine.plot.yaw;
+    expect(p.clearDistance({ x: s.x, y: 1.52, z: s.z }, { x: -Math.sin(yaw), y: 0.16, z: -Math.cos(yaw) }, 6.2)).toBeGreaterThan(5);
   });
 });
 
