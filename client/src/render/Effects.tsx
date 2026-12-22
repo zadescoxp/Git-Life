@@ -1,15 +1,27 @@
-import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing';
-import { BlendFunction, ToneMappingMode } from 'postprocessing';
+import { Bloom, EffectComposer, ToneMapping } from '@react-three/postprocessing';
+import { useThree } from '@react-three/fiber';
+import { ToneMappingMode } from 'postprocessing';
+import { useEffect, useMemo } from 'react';
 import { HalfFloatType } from 'three';
+import { cityUniforms } from '../gfx/uniforms';
+import { InkEffect, PrintEffect } from './ink';
 
-/** Bloom is what turns coloured dots into lights, so it stays on at every quality level. */
+/** Line art first, then glow, then print. Only real lights are bright enough to bloom. */
 export function Effects({ msaa }: { msaa: number }) {
+  const dpr = useThree((s) => s.viewport.dpr);
+  const ink = useMemo(() => new InkEffect(Math.max(0.75, dpr * 0.72)), [dpr]);
+  const print = useMemo(() => new PrintEffect(), []);
+  useEffect(() => () => ink.dispose(), [ink]);
+  useEffect(() => () => print.dispose(), [print]);
+  useEffect(() => {
+    cityUniforms.uDot.value = Math.max(3.4, dpr * 3.4);
+  }, [dpr]);
   return (
-    <EffectComposer key={msaa} multisampling={msaa} frameBufferType={HalfFloatType}>
-      <Bloom mipmapBlur luminanceThreshold={0.7} luminanceSmoothing={0.3} intensity={1.15} radius={0.78} levels={msaa > 0 ? 7 : 6} />
-      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      <Vignette offset={0.28} darkness={0.55} />
-      <Noise premultiply blendFunction={BlendFunction.ADD} opacity={0.12} />
+    <EffectComposer key={`${msaa}-${dpr}`} multisampling={msaa} frameBufferType={HalfFloatType}>
+      <primitive object={ink} />
+      <Bloom mipmapBlur luminanceThreshold={1.05} luminanceSmoothing={0.2} intensity={0.95} radius={0.72} levels={msaa > 0 ? 7 : 6} />
+      <ToneMapping mode={ToneMappingMode.NEUTRAL} />
+      <primitive object={print} />
     </EffectComposer>
   );
 }
