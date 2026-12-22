@@ -4,10 +4,12 @@ import { ROSTER } from '../characters/roster';
 import type { Resident } from '../mock/residents';
 import { frameStats } from '../render/StatsProbe';
 import { LOCAL_ID, players } from '../state/players';
+import { usePreview } from '../state/preview';
 import { useUi, type HourName, type Quality } from '../state/ui';
 import { STICKER_GRID, stickerSheet } from '../toys/stickers';
+import { LookupForm, Purse, Receipt } from './Lookup';
 
-export function Hud({ residents, greeting }: { residents: readonly Resident[]; greeting: string }) {
+export function Hud({ residents, greeting, address }: { residents: readonly Resident[]; greeting: string; address: string }) {
   const started = useUi((s) => s.started);
   const showStats = useUi((s) => s.showStats);
   return (
@@ -15,13 +17,14 @@ export function Hud({ residents, greeting }: { residents: readonly Resident[]; g
       {started ? (
         <>
           <StreetSign />
+          <Purse />
           <MiniMap residents={residents} />
           <HomePlate />
           <Hands />
           <SettingsButton />
         </>
       ) : (
-        <Welcome greeting={greeting} />
+        <Welcome greeting={greeting} address={address} />
       )}
       {showStats && <Stats />}
       <Settings />
@@ -29,18 +32,34 @@ export function Hud({ residents, greeting }: { residents: readonly Resident[]; g
   );
 }
 
-function Welcome({ greeting }: { greeting: string }) {
+function Welcome({ greeting, address }: { greeting: string; address: string }) {
   const start = useUi((s) => s.start);
+  const lookup = usePreview((s) => s.lookup);
+  const clear = usePreview((s) => s.clear);
+  if (lookup.phase === 'found') {
+    return (
+      <section className="welcome candy">
+        <div className="paper">
+          <Receipt preview={lookup.preview} address={address} />
+          <button type="button" className="enter" onClick={start}>Walk into town</button>
+          <p className="small">This is a preview. Nothing is saved or claimed.</p>
+          <button type="button" className="plain" onClick={clear}>Look up someone else</button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="welcome candy">
       <div className="paper">
         <Title />
         <p>{greeting}</p>
+        <LookupForm />
         <Picker />
-        <button type="button" className="enter" onClick={start} autoFocus>
-          Walk into town
-        </button>
-        <Controls />
+        <button type="button" className="plain" onClick={start}>Walk in as a guest</button>
+        <details>
+          <summary>Controls</summary>
+          <Controls />
+        </details>
       </div>
     </section>
   );
