@@ -2,6 +2,8 @@ import { createRng } from '@commit-city/shared';
 import type { BufferGeometry } from 'three';
 import { GeoBuilder, MODE } from '../../gfx/geo';
 import { LIGHT, PALETTE as P } from '../../gfx/palette';
+import type { PropKind } from '../../toys/catalog';
+import { BUILD_PROP } from '../../toys/models';
 import { branchTier } from '../../world/props';
 import { lightString, wreath } from './overlays';
 
@@ -138,9 +140,11 @@ export function marketStall(detail: 'near' | 'far', goods: number): BufferGeomet
       const x = -1.35 + i * 0.335;
       const c = palette[(i + goods) % 5]!;
       if (goods === 0) {
-        // Toys and boxes.
-        b.box(0.2, rng.range(0.16, 0.3), 0.2, x, 1.5, -0.8, c, { mode: MODE.bare });
-        b.box(0.25, rng.range(0.16, 0.28), 0.25, x, 1.04, 0.85, c, { mode: MODE.bare });
+        // Every toy you ever circled in the catalogue.
+        const counter: PropKind[] = ['boombox', 'robot', 'joystick', 'camera', 'skate'];
+        if (i < 5) b.group([-1.3 + i * 0.65, 1.04 + [0.2, 0.27, 0.15, 0.14, 0.18][i]!, 0.8], 0.2 - i * 0.1, () => BUILD_PROP[counter[i]!](b));
+        const shelf: PropKind[] = ['cassette', 'handheld', 'tape'];
+        b.group([x, 1.5 + [0.11, 0.19, 0.12][i % 3]!, -0.78], 0, () => BUILD_PROP[shelf[i % 3]!](b));
       } else if (goods === 1) {
         // Baubles in crates.
         b.ball(0.11, x, 1.15, 0.88, c, { mode: MODE.bare }, undefined, 8);
@@ -158,46 +162,6 @@ export function marketStall(detail: 'near' | 'far', goods: number): BufferGeomet
       b.cyl(0.31, 0.31, 0.04, 12, 1, 1.44, 0.75, P.woodDark, { mode: MODE.bare });
     }
     wreath(b, 0, 0.5, 1.08, 0.24, MODE.bare);
-  }
-  return b.build();
-}
-
-export function snowman(): BufferGeometry {
-  const b = new GeoBuilder();
-  const o = { mode: MODE.bare };
-  b.ball(0.58, 0, 0.45, 0, P.snow, o, [1, 0.9, 1], 12);
-  b.ball(0.42, 0, 1.16, 0, P.snow, o, undefined, 11);
-  b.ball(0.3, 0, 1.72, 0, P.snow, o, undefined, 11);
-  for (const s of [-1, 1]) {
-    b.ball(0.035, s * 0.1, 1.79, 0.275, P.coal, o, undefined, 6);
-    b.cyl(0.022, 0.03, 0.75, 5, s * 0.68, 1.32, 0.02, P.woodDark, { ...o, rot: [0, 0, -s * 1.05] });
-    b.cyl(0.015, 0.02, 0.22, 4, s * 0.95, 1.55, 0.04, P.woodDark, { ...o, rot: [0, 0, -s * 0.3] });
-  }
-  b.cone(0.05, 0.3, 7, 0, 1.71, 0.42, P.carrot, { ...o, rot: [Math.PI / 2, 0, 0] });
-  for (let i = 0; i < 5; i++) {
-    const a = -0.55 + i * 0.275;
-    b.ball(0.02, Math.sin(a) * 0.17, 1.62 - Math.cos(a) * 0.035, 0.262, P.coal, o, undefined, 5);
-  }
-  for (const y of [1, 1.16, 1.32]) b.ball(0.035, 0, y, 0.39 + (y - 1) * 0.02, P.coal, o, undefined, 6);
-  b.torus(0.26, 0.085, 0, 1.47, 0, '#ffffff', { ...o, tint: 1, rot: [Math.PI / 2, 0, 0] }, 14, 7);
-  b.boxAt(0.17, 0.5, 0.06, 0.17, 1.22, 0.38, '#ffffff', { ...o, tint: 1, rot: [-0.12, 0, 0.12] });
-  b.cyl(0.36, 0.36, 0.05, 14, 0, 1.93, 0, P.coal, o);
-  b.cyl(0.22, 0.24, 0.36, 14, 0, 1.96, 0, P.coal, o);
-  b.cyl(0.245, 0.245, 0.09, 14, 0, 1.99, 0, '#ffffff', { ...o, tint: 1 });
-  return b.build();
-}
-
-/** A present: the paper takes the tint, the ribbon stays gold or cream. */
-export function giftBox(ribbon: string): BufferGeometry {
-  const b = new GeoBuilder();
-  const o = { mode: MODE.bare };
-  b.box(0.8, 0.62, 0.8, 0, 0, 0, '#ffffff', { ...o, tint: 1 });
-  b.box(0.86, 0.15, 0.86, 0, 0.56, 0, '#ffffff', { ...o, tint: 1 });
-  b.box(0.15, 0.73, 0.88, 0, 0, 0, ribbon, o);
-  b.box(0.88, 0.73, 0.15, 0, 0, 0, ribbon, o);
-  for (const s of [-1, 1]) {
-    b.torus(0.12, 0.04, s * 0.13, 0.82, 0, ribbon, { ...o, rot: [0, 0, s * 0.5] }, 7, 4);
-    b.torus(0.12, 0.04, 0, 0.82, s * 0.13, ribbon, { ...o, rot: [s * 0.5, Math.PI / 2, 0] }, 7, 4);
   }
   return b.build();
 }
