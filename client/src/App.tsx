@@ -1,4 +1,3 @@
-import type { PlayerState } from '@commit-city/shared';
 import { Canvas } from '@react-three/fiber';
 import { Component, Suspense, use, useMemo, type ReactNode } from 'react';
 import { NoToneMapping, PCFShadowMap } from 'three';
@@ -12,7 +11,7 @@ import { MockTownsfolk } from './mock/townsfolk';
 import { Avatars } from './render/Avatars';
 import { City } from './render/City';
 import { Effects } from './render/Effects';
-import { Game } from './render/Game';
+import { Game, SPAWN } from './render/Game';
 import { Ground } from './render/Ground';
 import { Lighting } from './render/Lighting';
 import { Props } from './render/Props';
@@ -24,16 +23,14 @@ import { crowd } from './sim/crowd';
 import { input } from './sim/input';
 import { CityPhysics } from './sim/physics';
 import { LOCAL_ID, players } from './state/players';
+import { usePreview } from './state/preview';
 import { stickers } from './state/stickers';
 import { QUALITY, useUi } from './state/ui';
 import { activeTheme } from './theme';
 import type { Theme } from './theme/types';
 import { paintStickers } from './toys/stickers';
 import { Hud } from './ui/Hud';
-import { buildScene, type CityScene } from './world/scene';
-
-/** On Mainline Avenue with the tree behind you, facing the camera until you set off. */
-const SPAWN: PlayerState = { x: 0.6, y: 0, z: 36, yaw: 0.25, speed: 0, grounded: true };
+import { buildScene, myHomeSets, type CityScene } from './world/scene';
 
 type World = { theme: Theme; residents: Resident[]; scene: CityScene; physics: CityPhysics; presence: MockTownsfolk };
 
@@ -55,7 +52,7 @@ async function createWorld(): Promise<World> {
   const presence = new MockTownsfolk(physics, crowd);
   presence.start(players);
   // Only used by the automated checks: jump around, and read the counters.
-  Object.assign(window, { __city: { physics, players, input, crowd, stickers, ui: useUi } });
+  Object.assign(window, { __city: { physics, players, input, crowd, stickers, ui: useUi, preview: usePreview } });
   return { theme, residents, scene, physics, presence };
 }
 
@@ -87,12 +84,13 @@ function Loaded() {
         camera={{ fov: 55, near: 0.15, far: 900, position: [0.6, 3, 47] }}
       >
         <StatsProbe />
-        <Game physics={world.physics} presence={world.presence} residents={world.residents} />
+        <Game physics={world.physics} presence={world.presence} residents={world.residents} plot={world.scene.mine.plot} />
         <Lighting theme={world.theme} shadowSize={q.shadowSize} shadowRange={q.shadowRange} />
         <Sky />
         <Ground />
         <Sea />
         <City sets={world.scene.sets} distance={q.distance} shadowRange={q.shadowRange} />
+        <MyHome scene={world.scene} distance={q.distance} shadowRange={q.shadowRange} />
         <Avatars physics={world.physics} footprints={world.theme.ground.snow > 0} distance={q.distance} />
         <Props physics={world.physics} distance={q.distance} />
         {world.theme.halos.map((h, i) => <Halo key={i} {...h} />)}
@@ -100,9 +98,18 @@ function Loaded() {
         {world.theme.snowfall && <Snowfall count={q.snowflakes} />}
         <Effects msaa={q.msaa} />
       </Canvas>
-      <Hud residents={world.residents} greeting={world.theme.greeting} />
+      <Hud residents={world.residents} greeting={world.theme.greeting} address={world.scene.mine.plot.address} />
     </>
   );
+}
+
+/** Shows the tower only on the start screen. In the city you live in what you have. */
+function MyHome({ scene, distance, shadowRange }: { scene: CityScene; distance: number; shadowRange: number }) {
+  const started = useUi((s) => s.started);
+  const floors = usePreview((s) => (s.view === 'tower' && s.lookup.phase === 'found' ? s.lookup.preview.towerFloors : null));
+  const shown = started ? null : floors;
+  const sets = useMemo(() => myHomeSets(scene, shown), [scene, shown]);
+  return <City sets={sets} distance={distance} shadowRange={shadowRange} />;
 }
 
 class ErrorScreen extends Component<{ children: ReactNode }, { message: string | null }> {
