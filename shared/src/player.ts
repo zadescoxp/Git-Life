@@ -13,16 +13,12 @@ export type PlayerState = {
   grounded: boolean;
 };
 
-export type PlayerLook = {
-  coat: string;
-  accent: string;
-  trousers: string;
-  skin: string;
-  hair: string;
-};
-
 export type PlayerProfile = {
   id: string;
   username: string;
-  look: PlayerLook;
+  character: CharacterId;
 };
+
+/** Everyone you can play as. The server will check a player's choice against this list. */
+export const CHARACTER_IDS = ['zuno', 'vexa', 'orbo', 'lumi', 'korr', 'pixa'] as const;
+export type CharacterId = (typeof CHARACTER_IDS)[number];
