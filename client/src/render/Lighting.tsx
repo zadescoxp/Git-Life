@@ -3,11 +3,36 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Color, DirectionalLight, Object3D, Vector3 } from 'three';
 import { cityUniforms } from '../gfx/uniforms';
 import { LOCAL_ID, players } from '../state/players';
+import { useUi } from '../state/ui';
 import type { Theme } from '../theme/types';
 import { MOON_DIRECTION } from './constants';
 import { FRAME } from './order';
 
-/** The only real lights: the moon, which casts shadows, and the sky. Every lamp is baked. */
+/** Returns a function that sets every colour of the hour, from 0 (day) to 1 (night). */
+function hourMixer({ day, night }: Theme) {
+  const u = cityUniforms;
+  const [from, to] = [new Color(), new Color()];
+  return (t: number) => {
+    const blend = (target: { value: Color }, a: string, b: string) => target.value.copy(from.set(a)).lerp(to.set(b), t);
+    blend(u.uSkyZenith, day.sky.zenith, night.sky.zenith);
+    blend(u.uSkyMid, day.sky.mid, night.sky.mid);
+    blend(u.uSkyHorizon, day.sky.horizon, night.sky.horizon);
+    blend(u.uSkyGlow, day.sky.glow, night.sky.glow);
+    blend(u.uCloudLit, day.cloud.lit, night.cloud.lit);
+    blend(u.uCloudMid, day.cloud.mid, night.cloud.mid);
+    blend(u.uCloudShade, day.cloud.shade, night.cloud.shade);
+    blend(u.uWaterDeep, day.water.deep, night.water.deep);
+    blend(u.uWaterShallow, day.water.shallow, night.water.shallow);
+    u.uLight.value.setRGB(...day.light).lerp(to.setRGB(...night.light), t);
+    u.uShade.value.setRGB(...day.shade).lerp(to.setRGB(...night.shade), t);
+    u.uLightGain.value = day.lamps + (night.lamps - day.lamps) * t;
+    u.uFogDensity.value = day.fogDensity + (night.fogDensity - day.fogDensity) * t;
+    u.uGlowDir.value.copy(u.uDiscDir.value).setY(0).normalize();
+    u.uNight.value = t;
+  };
+}
+
+/** One real light, which only decides what is lit and what is in shadow. The shader picks the colours. */
 export function Lighting({ theme, shadowSize, shadowRange }: { theme: Theme; shadowSize: number; shadowRange: number }) {
   const light = useRef<DirectionalLight>(null);
   const target = useMemo(() => new Object3D(), []);
@@ -19,16 +44,22 @@ export function Lighting({ theme, shadowSize, shadowRange }: { theme: Theme; sha
 
   useMemo(() => {
     const u = cityUniforms;
-    u.uSkyZenith.value.set(theme.sky.zenith);
-    u.uSkyMid.value.set(theme.sky.mid);
-    u.uSkyHorizon.value.set(theme.sky.horizon);
-    u.uSkyGlow.value.set(theme.sky.glow);
-    u.uGlowDir.value.set(...theme.sky.glowDirection).normalize();
-    u.uFogDensity.value = theme.fogDensity;
     u.uSnow.value = theme.ground.snow;
-    u.uSnowColor.value = new Color(theme.ground.snowColor);
-    u.uGrassColor.value = new Color(theme.ground.grassColor);
+    u.uSnowColor.value.set(theme.ground.snowColor);
+    u.uGrassColor.value.set(theme.ground.grassColor);
   }, [theme]);
+
+  // Day and night are two sets of numbers, so changing over is a blend.
+  const mix = useMemo(() => hourMixer(theme), [theme]);
+  const night = useRef(useUi.getState().hour === 'night' ? 1 : 0);
+  useMemo(() => mix(night.current), [mix]);
+  useFrame((_, dt) => {
+    const want = useUi.getState().hour === 'night' ? 1 : 0;
+    if (night.current === want) return;
+    const step = Math.min(dt, 0.1) / 2.2;
+    night.current = want > night.current ? Math.min(want, night.current + step) : Math.max(want, night.current - step);
+    mix(night.current * night.current * (3 - 2 * night.current));
+  }, FRAME.world);
 
   useEffect(() => {
     const l = light.current!;
@@ -65,8 +96,7 @@ export function Lighting({ theme, shadowSize, shadowRange }: { theme: Theme; sha
 
   return (
     <>
-      <hemisphereLight args={[theme.ambient.sky, theme.ambient.ground, theme.ambient.intensity]} />
-      <directionalLight ref={light} castShadow target={target} color={theme.moon.color} intensity={theme.moon.intensity} />
+      <directionalLight ref={light} castShadow target={target} intensity={Math.PI} />
       <primitive object={target} />
     </>
   );
