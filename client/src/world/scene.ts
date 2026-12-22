@@ -6,7 +6,7 @@ import type { SceneParts, Theme } from '../theme/types';
 import { buildHome, homeFeatures, HOME_KINDS, type HomeKind } from './homes';
 import { bench, forSaleSign, lampPost, LAMP_HEIGHT, pine, yard } from './props';
 import { planStreets } from './streets';
-import { terrainHeight } from './terrain';
+import { seaward, terrainHeight } from './terrain';
 
 export type CityScene = SceneParts & {
   /** Where chimney smoke rises. */
@@ -30,6 +30,8 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
     lights: [...seasonal.lights],
     occluders: [...seasonal.occluders],
     colliders: [...seasonal.colliders],
+    props: [...seasonal.props],
+    stickers: [...seasonal.stickers],
     smoke: [],
   };
 
@@ -84,10 +86,12 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
 
     if (tier === 'skyscraper') {
       addHome('towerBase', base);
+      // Towers step in as they rise, like the ones on the posters.
+      const step = (i: number) => (i < floors * 0.55 ? 1 : i < floors * 0.82 ? 0.84 : 0.7);
       for (let i = 0; i < floors; i++) {
-        homes.towerFloor.push({ ...base, y: SKYSCRAPER.baseHeight + i * SKYSCRAPER.floorHeight, seed: (plot.seed % 997) + i * 14 });
+        homes.towerFloor.push({ ...base, y: SKYSCRAPER.baseHeight + i * SKYSCRAPER.floorHeight, scale: [step(i), 1, step(i)], seed: (plot.seed % 997) + i * 14 });
       }
-      addHome('towerCrown', { ...base, y: SKYSCRAPER.baseHeight + floors * SKYSCRAPER.floorHeight });
+      addHome('towerCrown', { ...base, y: SKYSCRAPER.baseHeight + floors * SKYSCRAPER.floorHeight, scale: 0.72 });
     } else {
       addHome(tier, base);
     }
@@ -173,10 +177,13 @@ export function buildScene(residents: readonly Resident[], theme: Theme): CitySc
   // The forest that hides the edge of the world.
   for (let i = 0; i < 1500; i++) {
     const a = rng.range(0, Math.PI * 2);
-    const r = CITY.edgeRadius + 1.5 + Math.pow(rng.next(), 1.5) * 150;
+    const r = CITY.edgeRadius + 1.5 + Math.pow(rng.next(), 1.5) * (i % 4 ? 150 : 270);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    addPine(x, z, rng.range(1.1, 2.3), { y: terrainHeight(x, z) - 0.15 });
+    const y = terrainHeight(x, z);
+    // Leave the beach clear, but let the islands have their trees.
+    if (y < 0.4 && seaward(x, z) > 0.2) continue;
+    addPine(x, z, rng.range(1.1, 2.3), { y: y - 0.15 });
   }
   pines.forEach((items, i) =>
     scene.sets.push({
