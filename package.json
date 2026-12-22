@@ -3,17 +3,19 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "workspaces": [
     "shared",
-    "client"
+    "client",
+    "server"
   ],
   "scripts": {
-    "dev": "npm run dev -w client",
+    "dev": "concurrently -k -n server,client \"npm run dev -w server\" \"npm run dev -w client\"",
+    "demo": "concurrently -k -n server,client \"npm run demo -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
-    "preview": "npm run preview -w client",
-    "typecheck": "tsc -p shared --noEmit && tsc -p client --noEmit",
+    "start": "npm run start -w server",
+    "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit",
     "test": "vitest run"
   },
   "devDependencies": {
@@ -22,6 +24,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
