@@ -1,166 +1,176 @@
-import { distanceToRoad, CITY } from '@commit-city/shared';
+import { CHARACTER_IDS, CITY, distanceToRoad } from '@commit-city/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import {
-  Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial,
-  PlaneGeometry, Quaternion, Sphere, Vector3,
+  DataTexture, DynamicDrawUsage, FloatType, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial,
+  NearestFilter, PlaneGeometry, Quaternion, RGBAFormat, Sphere, Vector3,
 } from 'three';
+import { buildCharacter, MODEL_DETAIL } from '../characters/model';
+import { ROSTER, rosterIndex } from '../characters/roster';
+import { BONE_COUNT } from '../characters/skeleton';
 import { cameraFrustum } from '../gfx/instances';
 import { avatarDepthMaterial, avatarMaterial } from '../gfx/materials';
-import { LOCAL_ID, players } from '../state/players';
-import { buildAvatar } from '../world/avatar';
 import { cityUniforms } from '../gfx/uniforms';
-import { FRAME } from './order';
+import { crowd } from '../sim/crowd';
+import { effects } from '../sim/effects';
+import type { CityPhysics } from '../sim/physics';
+import { LOCAL_ID, players } from '../state/players';
+import { useUi } from '../state/ui';
 
-const MAX_PLAYERS = 64;
+import { FRAME } from './order';
+import { OVER_INK } from './Weather';
+
+const MAX_PEOPLE = 64;
+const WIDTH = BONE_COUNT * 3;
 const PRINTS = 260;
-/** Past this, people use the simpler model and stop casting shadows. */
-const NEAR_DISTANCE = 16;
-const VIEW_DISTANCE = 130;
+/** Where each model hands over to the simpler one. */
+const NEAR = 9;
+const MID = 26;
+const VIEW_DISTANCE = 140;
 /** When a wall pushes the camera this close to you, your own model gets out of the way. */
 const HIDE_SELF = 1.1;
 const UP = new Vector3(0, 1, 0);
-const color = new Color();
 
-const packed = new Map<string, number>();
-/** A CSS colour as one number, which is how the shader takes it. */
-function pack(css: string): number {
-  let value = packed.get(css);
-  if (value === undefined) packed.set(css, (value = color.set(css).getHex()));
-  return value;
+function dynamic(size: number, count: number) {
+  return new InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
 }
 
-type Motion = { phase: number; go: number; air: number; clock: number };
-
-function instanced(size: number, count = MAX_PLAYERS) {
-  const a = new InstancedBufferAttribute(new Float32Array(count * size), size);
-  a.setUsage(DynamicDrawUsage);
-  return a;
-}
-
-/** Draws every player in one call. Poses are worked out here from speed alone, then done on the GPU. */
-export function Avatars({ footprints }: { footprints: boolean }) {
+/** Draws every character. Poses, cloth and ragdolls are worked out in `sim`, then skinned on the GPU. */
+export function Avatars({ physics, footprints, distance }: { physics: CityPhysics; footprints: boolean; distance: number }) {
   const rig = useMemo(() => {
-    const levels = (['near', 'far'] as const).map((detail) => {
-      const geometry = buildAvatar(detail);
-      const attributes = { aAnim: instanced(4), aInst: instanced(4), aLook: instanced(4) };
-      for (const [name, attribute] of Object.entries(attributes)) geometry.setAttribute(name, attribute);
-      const mesh = new InstancedMesh(geometry, avatarMaterial, MAX_PLAYERS);
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.customDepthMaterial = avatarDepthMaterial;
-      mesh.castShadow = detail === 'near';
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      return { mesh, attributes };
+    const bones = new Float32Array(WIDTH * MAX_PEOPLE * 4);
+    const texture = new DataTexture(bones, WIDTH, MAX_PEOPLE, RGBAFormat, FloatType);
+    texture.minFilter = texture.magFilter = NearestFilter;
+    const models = CHARACTER_IDS.map((id) => {
+      const character = ROSTER[rosterIndex(id)]!;
+      return MODEL_DETAIL.map((detail, level) => {
+        const geometry = buildCharacter(character, detail);
+        const data = dynamic(4, MAX_PEOPLE);
+        geometry.setAttribute('aInst', data);
+        const mesh = new InstancedMesh(geometry, avatarMaterial, MAX_PEOPLE);
+        for (let i = 0; i < MAX_PEOPLE; i++) mesh.setMatrixAt(i, new Matrix4());
+        mesh.customDepthMaterial = avatarDepthMaterial;
+        mesh.castShadow = level < 2;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        mesh.visible = false;
+        return { mesh, data };
+      });
     });
-    return { levels, motion: new Map<string, Motion>() };
+    return { bones, texture, models, owed: new Map<string, number>(), frame: 0 };
   }, []);
 
   const prints = useMemo(() => {
-    const geometry = new PlaneGeometry(0.17, 0.36).rotateX(-Math.PI / 2);
-    const born = instanced(1, PRINTS);
+    const geometry = new PlaneGeometry(0.15, 0.34).rotateX(-Math.PI / 2);
+    const born = dynamic(1, PRINTS);
     (born.array as Float32Array).fill(-1000);
     geometry.setAttribute('aBorn', born);
-    const material = new MeshBasicMaterial({ color: '#31406f', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const material = new MeshBasicMaterial({ color: '#7d7fc4', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, ...OVER_INK });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = cityUniforms.uTime;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aBorn; varying float vAge; varying vec2 vP; uniform float uTime;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAge = uTime - aBorn; vP = position.xz / vec2(0.085, 0.18);');
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAge = uTime - aBorn; vP = position.xz / vec2(0.075, 0.17);');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vAge; varying vec2 vP;')
         .replace(
           '#include <opaque_fragment>',
-          `float sole = 1.0 - smoothstep(0.6, 1.0, length(vP * vec2(1.0 + 0.35 * step(vP.y, 0.0), 1.0)));
-           diffuseColor.a = sole * 0.5 * (1.0 - smoothstep(14.0, 24.0, vAge));
+          `float sole = 1.0 - smoothstep(0.86, 0.96, length(vP * vec2(1.0 + 0.35 * step(vP.y, 0.0), 1.0)));
+           diffuseColor.a = sole * 0.6 * (1.0 - smoothstep(16.0, 24.0, vAge));
            #include <opaque_fragment>`,
         );
     };
     const mesh = new InstancedMesh(geometry, material, PRINTS);
     mesh.frustumCulled = false;
     mesh.renderOrder = 1;
-    return { mesh, born, next: 0, lastStep: 0 };
+    return { mesh, born, next: 0, steps: 0 };
   }, []);
 
-  useEffect(() => () => {
-    for (const { mesh } of rig.levels) {
-      mesh.geometry.dispose();
-      mesh.dispose();
-    }
-    prints.mesh.geometry.dispose();
-    prints.mesh.material.dispose();
-    prints.mesh.dispose();
+  useEffect(() => {
+    cityUniforms.uBones.value = rig.texture;
+    return () => {
+      rig.texture.dispose();
+      for (const { mesh } of rig.models.flat()) {
+        mesh.geometry.dispose();
+        mesh.dispose();
+      }
+      prints.mesh.geometry.dispose();
+      prints.mesh.material.dispose();
+      prints.mesh.dispose();
+    };
   }, [rig, prints]);
 
-  const tmp = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1), sphere: new Sphere(new Vector3(), 1.4) }), []);
+  const tmp = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1), sphere: new Sphere(new Vector3(), 1.6), wind: { x: 0, z: 0 } }), []);
 
   useFrame(({ camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
-    const { levels, motion } = rig;
+    const { models, bones, owed } = rig;
     const frustum = cameraFrustum(camera);
-    const counts = [0, 0];
-    let order = 0;
-    for (const [id, { profile, state }] of players.entries) {
-      order += 1;
-      let m = motion.get(id);
-      if (!m) motion.set(id, (m = { phase: order * 1.7, go: 0, air: 0, clock: order * 3.1 }));
-      const go = state.speed < 0.15 ? 0 : Math.min(1, state.speed < 3.4 ? (state.speed / 3.4) * 0.5 : 0.5 + ((state.speed - 3.4) / 4) * 0.5);
-      m.go += (go - m.go) * (1 - Math.exp(-10 * dt));
-      m.air += ((state.grounded ? 0 : 1) - m.air) * (1 - Math.exp(-(state.grounded ? 18 : 10) * dt));
-      const strideLength = 1.15 + m.go * 1.75;
-      m.phase += (state.speed / strideLength) * Math.PI * dt;
-      m.clock += dt;
+    const time = cityUniforms.uTime.value;
+    // A light wind that swings round and comes in gusts.
+    const gust = 0.6 + 0.4 * Math.sin(time * 0.37) + 0.5 * Math.max(0, Math.sin(time * 0.9 + 1.3));
+    tmp.wind.x = Math.cos(time * 0.07 + 0.8) * gust * 1.6;
+    tmp.wind.z = Math.sin(time * 0.07 + 0.8) * gust * 1.6;
+    for (const m of models.flat()) m.mesh.count = 0;
+    const waiting = !useUi.getState().started;
+    rig.frame += 1;
+    let row = 0;
 
-      tmp.q.setFromAxisAngle(UP, state.yaw);
-      tmp.sphere.center.set(state.x, state.y + 0.9, state.z);
-      const distance = tmp.sphere.center.distanceTo(camera.position);
-      const li = distance < NEAR_DISTANCE ? 0 : 1;
-      const slot = counts[li]!;
-      const inTheWay = id === LOCAL_ID && distance < HIDE_SELF;
-      if (!inTheWay && distance < VIEW_DISTANCE && slot < MAX_PLAYERS && frustum.intersectsSphere(tmp.sphere)) {
-        const { mesh, attributes } = levels[li]!;
-        counts[li] = slot + 1;
-        mesh.setMatrixAt(slot, tmp.m.compose(tmp.p.set(state.x, state.y, state.z), tmp.q, tmp.s));
-        attributes.aAnim.setXYZW(slot, m.phase, m.go, m.air, m.clock);
-        const { look } = profile;
-        attributes.aLook.setXYZW(slot, pack(look.coat), pack(look.accent), pack(look.trousers), pack(look.skin));
-        attributes.aInst.setXYZW(slot, pack(look.hair), 1, -1, 1);
-      }
+    for (const [id, entry] of players.entries) {
+      const { state, profile } = entry;
+      const me = id === LOCAL_ID;
+      const person = crowd.get(id, profile.character);
+      tmp.sphere.center.set(state.x, state.y + 0.95, state.z);
+      const away = tmp.sphere.center.distanceTo(camera.position);
+      const saved = (owed.get(id) ?? 0) + dt;
+      const inView = away < VIEW_DISTANCE * distance && frustum.intersectsSphere(tmp.sphere);
+      // Far away or behind you, people only need moving now and then.
+      const every = me || person.ragdoll ? 1 : !inView ? 6 : away > 45 ? 3 : away > MID ? 2 : 1;
+      if (every === 1 || (rig.frame + row) % every === 0) {
+        person.update(entry, saved, physics.alpha, tmp.wind, { carrying: me && physics.held !== null, posing: me && waiting });
+        owed.set(id, 0);
+      } else owed.set(id, saved);
 
-      if (id === LOCAL_ID && footprints) {
-        const step = Math.floor(m.phase / Math.PI);
-        if (step !== prints.lastStep) {
-          prints.lastStep = step;
-          const inSnow = Math.hypot(state.x, state.z) > CITY.squareRadius && distanceToRoad(state.x, state.z) > 1.7;
-          if (inSnow && state.grounded && m.go > 0.1 && state.y < 0.1) {
-            const side = step % 2 === 0 ? 0.13 : -0.13;
-            tmp.p.set(state.x + Math.cos(state.yaw) * side, 0.025, state.z - Math.sin(state.yaw) * side);
-            tmp.m.compose(tmp.p, tmp.q, tmp.s);
-            prints.mesh.setMatrixAt(prints.next, tmp.m);
-            prints.born.setX(prints.next, cityUniforms.uTime.value);
-            prints.mesh.instanceMatrix.needsUpdate = true;
-            prints.born.needsUpdate = true;
-            prints.next = (prints.next + 1) % PRINTS;
-          }
-        }
+      if (row < MAX_PEOPLE && inView && !(me && away < HIDE_SELF)) {
+        person.write(bones, row, WIDTH);
+        const level = away < NEAR * distance || (me && away < 14) ? 0 : away < MID * distance ? 1 : 2;
+        const { mesh, data } = models[CHARACTER_IDS.indexOf(profile.character)]![level]!;
+        data.setXYZW(mesh.count, row, 1, -1, 1);
+        mesh.count += 1;
+        row += 1;
       }
+      if (me && footprints) print(person, state);
     }
-    levels.forEach(({ mesh, attributes }, li) => {
-      mesh.count = counts[li]!;
+
+    if (row > 0) rig.texture.needsUpdate = true;
+    for (const { mesh, data } of models.flat()) {
       mesh.visible = mesh.count > 0;
-      for (const attribute of [mesh.instanceMatrix, ...Object.values(attributes)]) {
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
-        attribute.needsUpdate = true;
-      }
-    });
-    for (const id of motion.keys()) if (!players.entries.has(id)) motion.delete(id);
+      if (mesh.visible) data.needsUpdate = true;
+    }
+    crowd.prune((id) => players.entries.has(id));
   }, FRAME.world);
+
+  function print(person: ReturnType<typeof crowd.get>, state: { x: number; y: number; z: number; yaw: number; grounded: boolean; speed: number }) {
+    if (person.steps === prints.steps) return;
+    prints.steps = person.steps;
+    if (person.ragdoll || !state.grounded || state.speed < 0.6 || state.y > 0.1) return;
+    if (Math.hypot(state.x, state.z) < CITY.squareRadius || distanceToRoad(state.x, state.z) < 1.7) return;
+    const side = person.steps % 2 === 0 ? 0.11 : -0.11;
+    const [fx, fz] = [Math.sin(state.yaw), Math.cos(state.yaw)];
+    tmp.p.set(state.x + fz * side, 0.025, state.z - fx * side);
+    tmp.m.compose(tmp.p, tmp.q.setFromAxisAngle(UP, state.yaw), tmp.s);
+    prints.mesh.setMatrixAt(prints.next, tmp.m);
+    prints.born.setX(prints.next, cityUniforms.uTime.value);
+    prints.mesh.instanceMatrix.needsUpdate = true;
+    prints.born.needsUpdate = true;
+    prints.next = (prints.next + 1) % PRINTS;
+    if (state.speed > 5) effects.add({ kind: 'snow', x: tmp.p.x, y: 0.06, z: tmp.p.z, dx: -fx * 1.4, dy: 1.5, dz: -fz * 1.4, count: 3 });
+  }
 
   return (
     <>
-      {rig.levels.map(({ mesh }) => <primitive key={mesh.uuid} object={mesh} />)}
+      {rig.models.flat().map(({ mesh }) => <primitive key={mesh.uuid} object={mesh} />)}
       {footprints && <primitive object={prints.mesh} />}
     </>
   );
