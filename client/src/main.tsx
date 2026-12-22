@@ -1,3 +1,4 @@
+import '@fontsource/chango';
 import '@fontsource-variable/overpass';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
