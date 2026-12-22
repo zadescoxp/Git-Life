@@ -26,7 +26,24 @@ export const cityUniforms = {
   uSkyGlow: { value: new Color() },
   uGlowDir: { value: new Vector3(0, 0, -1) },
   uFogDensity: { value: 0.006 },
-  uRim: { value: new Color('#6f8fe0') },
+  /** Bone matrices for every character on screen, and all their painted faces. */
+  uBones: { value: blankTexture() },
+  uFaces: { value: blankTexture() },
+  uStickers: { value: blankTexture() },
+  /** Colour of surfaces in the light and out of it. Two flat tones do all the shading. */
+  uLight: { value: new Color() },
+  uShade: { value: new Color() },
+  /** 0 by day, 1 by night. */
+  uNight: { value: 0 },
+  uClouds: { value: blankTexture() },
+  uCloudLit: { value: new Color() },
+  uCloudMid: { value: new Color() },
+  uCloudShade: { value: new Color() },
+  uWaterDeep: { value: new Color() },
+  uWaterShallow: { value: new Color() },
+  uDiscDir: { value: new Vector3(-0.2, 0.3, -1).normalize() },
+  /** Size of one printed dot in device pixels, so the print looks the same on every screen. */
+  uDot: { value: 5 },
 };
 
 export type CityUniforms = typeof cityUniforms;
