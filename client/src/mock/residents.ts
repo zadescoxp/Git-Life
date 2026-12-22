@@ -5,7 +5,7 @@ export type Resident = {
   plot: Plot;
   owner: string | null;
   tier: HomeTier | null;
-  /** Storeys, for skyscrapers. Will follow GitHub activity from Phase 2. */
+  /** Storeys, for skyscrapers. Yours comes from the server; these are made up. */
   floors: number;
   isMe: boolean;
 };
