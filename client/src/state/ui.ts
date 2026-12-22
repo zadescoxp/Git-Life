@@ -1,3 +1,4 @@
+import { CHARACTER_IDS, type CharacterId } from '@commit-city/shared';
 import { create } from 'zustand';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -21,7 +22,8 @@ export const QUALITY: Record<Quality, QualitySettings> = {
 };
 
 const STORAGE_KEY = 'commit-city:settings';
-type Saved = { quality: Quality; showStats: boolean };
+export type HourName = 'day' | 'night';
+type Saved = { quality: Quality; showStats: boolean; hour: HourName; character: CharacterId };
 
 function isQuality(v: unknown): v is Quality {
   return v === 'low' || v === 'medium' || v === 'high';
@@ -38,6 +40,8 @@ function load(): Saved {
   return {
     quality: isQuality(asked) ? asked : isQuality(saved.quality) ? saved.quality : guessQuality(),
     showStats: saved.showStats ?? true,
+    hour: saved.hour === 'night' ? 'night' : 'day',
+    character: CHARACTER_IDS.find((id) => id === saved.character) ?? 'zuno',
   };
 }
 
@@ -62,18 +66,26 @@ type UiState = Saved & {
   settingsOpen: boolean;
   street: string;
   nearby: NearbyHome;
+  /** What you could do with your hands right now. */
+  hint: string | null;
+  /** The next sticker on the roll. */
+  sticker: number;
   setQuality(quality: Quality): void;
   setShowStats(show: boolean): void;
+  setHour(hour: HourName): void;
+  toggleHour(): void;
+  setCharacter(character: CharacterId): void;
   start(): void;
   toggleSettings(open?: boolean): void;
   setPlace(street: string, nearby: NearbyHome): void;
+  setHands(hint: string | null, sticker: number): void;
 };
 
 export const useUi = create<UiState>((set, get) => {
   const save = () => {
     try {
-      const { quality, showStats } = get();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ quality, showStats }));
+      const { quality, showStats, hour, character } = get();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ quality, showStats, hour, character }));
     } catch {
       // Not being able to remember settings shouldn't stop the game.
     }
@@ -84,6 +96,8 @@ export const useUi = create<UiState>((set, get) => {
     settingsOpen: false,
     street: 'Mainline Avenue',
     nearby: null,
+    hint: null,
+    sticker: 0,
     setQuality: (quality) => {
       set({ quality });
       save();
@@ -92,11 +106,23 @@ export const useUi = create<UiState>((set, get) => {
       set({ showStats });
       save();
     },
+    setHour: (hour) => {
+      set({ hour });
+      save();
+    },
+    toggleHour: () => get().setHour(get().hour === 'day' ? 'night' : 'day'),
+    setCharacter: (character) => {
+      set({ character });
+      save();
+    },
     start: () => set({ started: true }),
     toggleSettings: (open) => set((s) => ({ settingsOpen: open ?? !s.settingsOpen })),
     setPlace: (street, nearby) => {
       const s = get();
       if (s.street !== street || s.nearby?.address !== nearby?.address) set({ street, nearby });
+    },
+    setHands: (hint, sticker) => {
+      if (get().hint !== hint || get().sticker !== sticker) set({ hint, sticker });
     },
   };
 });
