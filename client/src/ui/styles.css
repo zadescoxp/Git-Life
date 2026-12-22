@@ -1,144 +1,182 @@
 :root {
-  --enamel: #17306b;
-  --enamel-deep: #0f2150;
-  --snow: #eef3ff;
-  --frost: #b9c8ee;
-  --brass: #f0b64a;
-  --spruce: #2c7a55;
+  --ink: #1c1838;
+  --paper: #fff3dc;
+  --paper-deep: #f7dfb8;
+  --red: #e0312f;
+  --red-deep: #a01a2c;
+  --yellow: #ffc233;
+  --teal: #1fa59a;
+  --quiet: #5b5376;
   font-family: 'Overpass Variable', 'Overpass', system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.4;
-  color: var(--snow);
+  color: var(--ink);
 }
 
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; background: #101c42; overflow: hidden; }
+html, body, #root { height: 100%; margin: 0; background: #1f6ad6; overflow: hidden; }
 canvas { display: block; outline: none; }
 button, input { font: inherit; color: inherit; }
-:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
-.hud button, .settings { pointer-events: auto; }
+.hud button, .settings, .welcome { pointer-events: auto; }
 
 kbd {
   display: inline-block;
   min-width: 1.6em;
-  padding: 0.1em 0.4em 0;
-  margin-right: 0.2em;
-  border-radius: 4px;
-  background: var(--snow);
-  color: var(--enamel-deep);
+  padding: 0.12em 0.42em 0;
+  margin-right: 0.22em;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 2px 0 var(--ink);
   font: inherit;
-  font-size: 0.85em;
-  font-weight: 700;
+  font-size: 0.8em;
+  font-weight: 750;
+  line-height: 1.35;
   text-align: center;
 }
 
-/* The street sign is an enamel plate: a white line set in from the edge, and two brass screws. */
-.street-sign {
-  position: absolute;
-  top: 24px;
-  left: 24px;
-  padding: 13px 34px 9px;
-  border-radius: 7px;
-  background: var(--enamel);
-  box-shadow: inset 0 0 0 3px var(--enamel), inset 0 0 0 5px var(--snow), 0 3px 0 #0a1738;
-  font-size: 1.5rem;
-  font-weight: 700;
-  line-height: 1.2;
+/* Candy-cane border round a sheet of warm paper. */
+.candy {
+  padding: 11px;
+  border: 3px solid var(--ink);
+  border-radius: 20px;
+  background: repeating-linear-gradient(-45deg, var(--red) 0 13px, #fff 13px 26px);
+  box-shadow: 7px 7px 0 var(--ink);
 }
-.street-sign::before, .street-sign::after {
-  content: '';
-  position: absolute;
-  top: calc(50% - 3px);
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brass);
-}
-.street-sign::before { left: 13px; }
-.street-sign::after { right: 13px; }
-
-.home-plate {
-  position: absolute;
-  left: 24px;
-  bottom: 24px;
+.paper {
   display: grid;
-  padding: 12px 18px 10px;
-  border-left: 5px solid var(--brass);
-  background: rgb(15 33 80 / 0.86);
+  gap: 14px;
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  background: radial-gradient(var(--paper-deep) 1px, transparent 1.4px) 0 0 / 7px 7px, var(--paper);
 }
-.home-plate strong { font-size: 1.2rem; line-height: 1.25; }
-.home-plate span { color: var(--frost); }
-
-.map { position: absolute; right: 24px; bottom: 24px; width: 176px; height: 176px; }
-.map-land { fill: rgb(15 33 80 / 0.86); stroke: var(--snow); stroke-width: 4; }
-.map-road { fill: none; stroke: #45609f; stroke-width: 9; }
-.map-square { fill: #45609f; }
-.map-tree { fill: #5fc48f; }
-.map-empty { stroke: #6f86bf; stroke-width: 1.5; }
-.map-mine { fill: none; stroke: var(--brass); stroke-width: 5; }
-.map-me { fill: #ff5a4a; stroke: var(--snow); stroke-width: 3; }
-
-.settings-button, .settings > button {
-  border: 0;
-  border-radius: 7px;
-  background: var(--enamel);
-  padding: 9px 14px 7px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.settings-button { position: absolute; top: 24px; right: 24px; }
-.settings-button kbd { margin: 0 0 0 0.35em; }
-.settings-button:hover, .settings > button:hover { background: #21418c; }
-
-.settings {
-  position: absolute;
-  top: 74px;
-  right: 24px;
-  width: 340px;
-  max-height: calc(100% - 98px);
-  overflow: auto;
-  display: grid;
-  gap: 18px;
-  padding: 20px;
-  border-radius: 7px;
-  background: var(--enamel-deep);
-}
-.settings fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
-.settings legend { padding: 0 0 8px; font-size: 1.15rem; font-weight: 700; }
-.settings label { display: flex; gap: 10px; cursor: pointer; }
-.settings label span { color: var(--frost); }
-.settings label b { display: block; color: var(--snow); }
-.settings input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--brass); }
-
-.controls { display: grid; gap: 6px; margin: 0; }
-.controls div { display: grid; grid-template-columns: 8.2rem 1fr; align-items: baseline; }
-.controls dt { font-weight: 700; }
-.controls dd { margin: 0; color: var(--frost); }
 
 .welcome {
   position: absolute;
-  left: clamp(24px, 6vw, 88px);
-  bottom: clamp(24px, 8vh, 80px);
-  width: min(430px, calc(100% - 48px));
-  text-shadow: 0 1px 10px rgb(8 16 45 / 0.75);
+  left: clamp(16px, 4vw, 64px);
+  top: 50%;
+  translate: 0 -50%;
+  width: min(452px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
 }
-.welcome h1 { margin: 0; font-size: clamp(3rem, 7vw, 5.4rem); font-weight: 850; letter-spacing: -0.035em; line-height: 0.92; }
-.welcome p { margin: 16px 0 22px; font-size: 1.15rem; }
-.welcome kbd { text-shadow: none; }
-.enter {
-  margin-bottom: 26px;
-  padding: 14px 26px 11px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--brass);
-  color: #2b1a04;
-  font-size: 1.2rem;
+.welcome .paper { padding: 12px 24px 20px; overflow: auto; }
+.welcome p { margin: 0; font-size: 1.05rem; font-weight: 550; }
+
+.title { margin: 0; }
+.title svg { display: block; width: 100%; max-height: 27vh; overflow: visible; }
+.title text { font-family: Chango, 'Overpass Variable', sans-serif; letter-spacing: 1px; paint-order: stroke; stroke-linejoin: round; }
+.title-edge { fill: var(--ink); stroke: var(--ink); stroke-width: 12; }
+.title-block { fill: var(--red); stroke: var(--red); stroke-width: 5; }
+.title-face { fill: var(--yellow); stroke: #fff; stroke-width: 4; }
+
+.picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.picker legend, .settings legend { padding: 0 0 7px; font-size: 1.1rem; font-weight: 800; }
+.picker-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.picker label { position: relative; cursor: pointer; }
+.picker input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.picker span {
+  display: block;
+  padding: 7px 4px 4px 22px;
+  border: 2.5px solid var(--ink);
+  border-radius: 9px;
+  background: linear-gradient(100deg, var(--a) 0 11px, var(--b) 11px 18px, #fff 18px);
   font-weight: 750;
+}
+.picker input:checked + span { background: linear-gradient(100deg, var(--a) 0 11px, var(--b) 11px 18px, var(--yellow) 18px); box-shadow: 0 4px 0 var(--ink); translate: 0 -3px; }
+.picker input:focus-visible + span { outline: 3px solid var(--teal); outline-offset: 2px; }
+.picker p { min-height: 2.8em; margin: 10px 0 0; color: var(--quiet); font-size: 1rem; }
+
+.enter {
+  padding: 13px 26px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 13px;
+  background: var(--red);
+  box-shadow: 0 5px 0 var(--ink);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 800;
   cursor: pointer;
 }
-.enter:hover { background: #ffcb69; }
+.enter:hover { background: #f0443f; }
+.enter:active { translate: 0 4px; box-shadow: 0 1px 0 var(--ink); }
+
+.controls { display: grid; gap: 5px; margin: 0; font-size: 0.92rem; }
+.controls div { display: grid; grid-template-columns: 7.4rem 1fr; align-items: baseline; }
+.controls dt { font-weight: 750; }
+.controls dd { margin: 0; color: var(--quiet); }
+.controls dd kbd { color: var(--ink); margin: 0 0.1em; }
+
+/* In the city, everything is a die-cut sticker: solid colour, ink line, white edge. */
+.street-sign, .home-plate, .hint span, .settings-button {
+  border: 2.5px solid var(--ink);
+  outline: 4px solid #fff;
+  border-radius: 10px;
+}
+.street-sign {
+  position: absolute;
+  top: 24px;
+  left: 26px;
+  padding: 9px 20px 8px;
+  background: var(--teal);
+  color: #fff;
+  font-family: Chango, 'Overpass Variable', sans-serif;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+  rotate: -1.6deg;
+}
+
+.home-plate {
+  position: absolute;
+  left: 26px;
+  bottom: 152px;
+  display: grid;
+  max-width: 300px;
+  padding: 11px 18px 8px;
+  background: var(--paper);
+  rotate: 1deg;
+}
+.home-plate strong { font-size: 1.2rem; font-weight: 800; line-height: 1.25; }
+.home-plate span { color: var(--quiet); font-weight: 550; }
+
+.roll { position: absolute; left: 20px; bottom: 20px; }
+.roll canvas { width: 108px; height: 108px; rotate: -7deg; animation: peel 0.28s ease-out; }
+.roll kbd { position: absolute; right: -8px; bottom: 4px; margin: 0; }
+@keyframes peel { from { scale: 0.5; rotate: 14deg; opacity: 0; } }
+
+.hint { position: absolute; left: 50%; bottom: 32px; translate: -50% 0; }
+.hint span { display: block; padding: 8px 15px 5px; background: var(--yellow); font-weight: 750; white-space: nowrap; }
+
+.map { position: absolute; right: 22px; bottom: 22px; width: 176px; height: 176px; filter: drop-shadow(0 0 0 #fff); }
+.map-land { fill: var(--paper); stroke: var(--ink); stroke-width: 7; }
+.map-road { fill: none; stroke: #b9b2d0; stroke-width: 9; }
+.map-square { fill: #b9b2d0; }
+.map-tree { fill: #1f8f63; }
+.map-empty { stroke: #9a92b8; stroke-width: 1.5; }
+.map-mine { fill: none; stroke: var(--red); stroke-width: 6; }
+.map-me { fill: var(--yellow); stroke: var(--ink); stroke-width: 4; }
+
+.settings-button { position: absolute; top: 24px; right: 26px; padding: 8px 14px 5px; background: var(--paper); font-weight: 750; cursor: pointer; }
+.settings-button kbd { margin: 0 0 0 0.35em; }
+.settings-button:hover { background: var(--yellow); }
+
+.settings { position: absolute; top: 80px; right: 24px; width: min(390px, calc(100% - 48px)); max-height: calc(100% - 100px); display: grid; grid-template-rows: minmax(0, 1fr); }
+.settings .paper { padding: 18px 20px 22px; overflow: auto; }
+.settings fieldset { min-width: 0; display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.settings .picker { display: block; }
+.settings .hours { display: flex; flex-wrap: wrap; gap: 6px 26px; }
+.settings .hours legend { width: 100%; }
+.settings fieldset:not(.picker) label, .settings .toggle { display: flex; gap: 10px; cursor: pointer; }
+.settings label b { display: block; color: var(--ink); }
+.settings fieldset:not(.picker) label span { color: var(--quiet); }
+.settings fieldset:not(.picker) input, .settings .toggle input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--red); }
 
 .stats {
   position: absolute;
@@ -146,18 +184,29 @@ kbd {
   left: 50%;
   translate: -50% 0;
   padding: 5px 10px 3px;
-  border-radius: 4px;
-  background: rgb(8 16 45 / 0.7);
+  border-radius: 6px;
+  background: rgb(28 24 56 / 0.82);
+  color: #fff;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
   white-space: pre;
 }
 
-.notice { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; font-size: 1.15rem; }
+.notice { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; color: #fff; text-align: center; font-size: 1.15rem; font-weight: 600; }
 .notice p { max-width: 34rem; margin: 0; }
 
+@media (max-height: 760px) {
+  .welcome .paper { gap: 9px; padding-block: 6px 14px; }
+  .welcome .controls { grid-template-columns: 1fr 1fr; gap: 4px 14px; font-size: 0.82rem; }
+  .welcome .controls div { grid-template-columns: auto 1fr; gap: 6px; }
+  .title svg { max-height: 150px; }
+}
 @media (max-width: 900px) {
   .stats { top: auto; bottom: 8px; }
+  .hint { bottom: 50px; }
   .map { width: 120px; height: 120px; }
-  .street-sign { font-size: 1.1rem; }
+  .street-sign { font-size: 1.05rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roll canvas { animation: none; }
 }
