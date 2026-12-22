@@ -1,8 +1,12 @@
 import { createRng } from '@commit-city/shared';
 import { useEffect, useMemo } from 'react';
-import { AdditiveBlending, BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, NormalBlending, PlaneGeometry, ShaderMaterial } from 'three';
-import { SKY_GLSL } from '../gfx/shaders';
+import { AddEquation, BufferAttribute, BufferGeometry, InstancedBufferAttribute, CustomBlending, InstancedBufferGeometry, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, SrcAlphaFactor, ZeroFactor } from 'three';
 import { cityUniforms } from '../gfx/uniforms';
+
+/** Leaves alpha alone, because the ink pass keeps its surface codes there. */
+export const OVER_INK = {
+  blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+} as const;
 
 /** Flakes live in a box that wraps round the camera, and are lit by the same map as the streets. */
 export function Snowfall({ count }: { count: number }) {
@@ -14,13 +18,14 @@ export function Snowfall({ count }: { count: number }) {
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      blending: NormalBlending,
+      ...OVER_INK,
       uniforms: { ...cityUniforms },
       vertexShader: /* glsl */ `
         attribute float aSeed;
         uniform float uTime;
         uniform sampler2D uLightMap;
         uniform float uLightSize;
+        uniform float uNight;
         varying float vAlpha;
         varying vec3 vLight;
         void main() {
@@ -39,7 +44,7 @@ export function Snowfall({ count }: { count: number }) {
           float px = size * projectionMatrix[1][1] * 520.0 / max(d, 0.1);
           gl_PointSize = clamp(px, 1.2, 15.0);
           vec4 lm = texture2D(uLightMap, w.xz / uLightSize + 0.5);
-          vLight = vec3(0.42, 0.52, 0.85) + lm.rgb * exp(-pow(max(w.y, 0.0) / max(lm.a, 0.5), 2.0) * 0.6) * 0.8;
+          vLight = mix(vec3(1.0), vec3(0.55, 0.66, 1.0) + lm.rgb * exp(-pow(max(w.y, 0.0) / max(lm.a, 0.5), 2.0) * 0.6) * 0.7, uNight);
           vAlpha = smoothstep(0.5, 2.5, d) * (1.0 - smoothstep(15.0, 23.0, d)) * smoothstep(-0.1, 0.4, w.y) * 0.85;
         }`,
       fragmentShader: /* glsl */ `
@@ -47,7 +52,7 @@ export function Snowfall({ count }: { count: number }) {
         varying vec3 vLight;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          float a = smoothstep(0.5, 0.12, d) * vAlpha;
+          float a = smoothstep(0.5, 0.38, d) * vAlpha;
           if (a < 0.01) discard;
           gl_FragColor = vec4(vLight, a);
           #include <tonemapping_fragment>
@@ -86,6 +91,7 @@ export function ChimneySmoke({ sources }: { sources: readonly { x: number; y: nu
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      ...OVER_INK,
       uniforms: { ...cityUniforms },
       vertexShader: /* glsl */ `
         attribute vec3 aOrigin;
@@ -93,7 +99,6 @@ export function ChimneySmoke({ sources }: { sources: readonly { x: number; y: nu
         uniform float uTime;
         varying vec2 vUv2;
         varying float vLife;
-        varying vec3 vW;
         void main() {
           float life = fract(uTime * 0.085 + aOffset);
           float size = 0.45 + life * 2.6;
@@ -104,18 +109,17 @@ export function ChimneySmoke({ sources }: { sources: readonly { x: number; y: nu
           gl_Position = projectionMatrix * mv;
           vUv2 = position.xy * 2.0;
           vLife = life;
-          vW = c;
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vUv2;
         varying float vLife;
-        varying vec3 vW;
-        ${SKY_GLSL}
+        uniform vec3 uCloudLit;
+        uniform vec3 uCloudMid;
         void main() {
           float r = length(vUv2);
-          float a = smoothstep(1.0, 0.1, r) * smoothstep(0.0, 0.12, vLife) * pow(1.0 - vLife, 1.4) * 0.34;
+          float a = step(r, 1.0 - vLife * 0.35) * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife)) * 0.82;
           if (a < 0.004) discard;
-          vec3 c = mix(vec3(0.55, 0.42, 0.42), skyGradient(vec3(0.0, 0.1, 1.0)) * 1.5 + 0.05, smoothstep(0.0, 0.4, vLife));
+          vec3 c = mix(uCloudMid, uCloudLit, step(0.1, dot(vUv2, vec2(-0.55, 0.8)) + 0.35 - r * 0.3));
           gl_FragColor = vec4(c, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -137,8 +141,9 @@ export function Halo({ x, y, z, size, color, strength }: { x: number; y: number;
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
-      uniforms: { uSize: { value: size }, uColor: { value: color }, uStrength: { value: strength } },
+      ...OVER_INK,
+      blendDst: OneFactor,
+      uniforms: { uNight: cityUniforms.uNight, uSize: { value: size }, uColor: { value: color }, uStrength: { value: strength } },
       vertexShader: /* glsl */ `
         uniform float uSize;
         varying vec2 vP;
@@ -151,10 +156,11 @@ export function Halo({ x, y, z, size, color, strength }: { x: number; y: number;
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uStrength;
+        uniform float uNight;
         varying vec2 vP;
         void main() {
           float r = length(vP);
-          float a = pow(max(0.0, 1.0 - r), 2.4) * uStrength;
+          float a = pow(max(0.0, 1.0 - r), 2.4) * uStrength * uNight;
           gl_FragColor = vec4(uColor * a, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
