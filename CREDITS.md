@@ -22,3 +22,12 @@ All models, characters, stickers, textures, shaders and icons are made in code i
 | postprocessing | Zlib |
 | @dimforge/rapier3d-compat | Apache-2.0 |
 | zustand | MIT |
+
+## Libraries the server uses
+
+| Library | Licence |
+|---|---|
+| fastify | MIT |
+| @fastify/rate-limit | MIT |
+| @fastify/static | MIT |
+| tsx | MIT |
