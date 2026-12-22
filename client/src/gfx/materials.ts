@@ -6,7 +6,7 @@ import {
 } from './shaders';
 import { cityUniforms } from './uniforms';
 
-type Variant = 'city' | 'ground' | 'avatar';
+type Variant = 'city' | 'ground' | 'avatar' | 'sticker';
 
 const f = (n: number) => n.toFixed(5);
 
@@ -25,7 +25,7 @@ const GROUND_DEFINES = `
 `;
 
 function patchVertex(shader: WebGLProgramParametersWithUniforms, variant: Variant, depth: boolean) {
-  const defines = `${variant === 'avatar' ? '#define AVATAR\n' : ''}${depth ? '#define DEPTH_PASS\n' : ''}`;
+  const defines = `${variant === 'sticker' ? '#define STICKER\n' : ''}${variant === 'avatar' ? '#define AVATAR\n' : ''}${depth ? '#define DEPTH_PASS\n' : ''}`;
   let v = shader.vertexShader;
   v = v.replace('#include <common>', `#include <common>\n${defines}${VERTEX_PARS}${variant === 'avatar' ? RIG_GLSL : ''}`);
   if (variant === 'avatar') {
@@ -36,7 +36,7 @@ function patchVertex(shader: WebGLProgramParametersWithUniforms, variant: Varian
         'vec3 objectNormal = normal; vec3 rigged = position; rig(rigged, objectNormal);',
       );
       v = v.replace('#include <begin_vertex>', 'vec3 transformed = rigged;');
-      v = v.replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = rigColor(vColor.rgb);');
+      v = v.replace('#include <color_vertex>', '#include <color_vertex>\nvFaceUv = uv; vFace = aMat.z;');
     } else {
       v = v.replace(
         '#include <begin_vertex>',
@@ -46,6 +46,7 @@ function patchVertex(shader: WebGLProgramParametersWithUniforms, variant: Varian
   } else {
     v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_DECORATION}`);
   }
+  if (variant === 'sticker') v = v.replace('#include <color_vertex>', '#include <color_vertex>\nvSticker = uv;');
   if (!depth) {
     v = v.replace(
       '#include <project_vertex>',
@@ -75,7 +76,7 @@ function createMaterial(variant: Variant): MeshLambertMaterial {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, cityUniforms);
     patchVertex(shader, variant, false);
-    const defines = `${variant === 'ground' ? GROUND_DEFINES : ''}${variant === 'avatar' ? '#define AVATAR\n' : ''}`;
+    const defines = `${variant === 'sticker' ? '#define STICKER\n' : ''}${variant === 'ground' ? GROUND_DEFINES : ''}${variant === 'avatar' ? '#define AVATAR\n' : ''}`;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${defines}${FRAGMENT_PARS}${variant === 'ground' ? GROUND_PARS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOR_STAGE}`)
@@ -100,5 +101,9 @@ function createDepthMaterial(variant: Variant): MeshDepthMaterial {
 export const cityMaterial = createMaterial('city');
 export const groundMaterial = createMaterial('ground');
 export const avatarMaterial = createMaterial('avatar');
+export const stickerMaterial = createMaterial('sticker');
+stickerMaterial.polygonOffset = true;
+stickerMaterial.polygonOffsetFactor = -2;
+stickerMaterial.polygonOffsetUnits = -2;
 export const cityDepthMaterial = createDepthMaterial('city');
 export const avatarDepthMaterial = createDepthMaterial('avatar');
