@@ -3,12 +3,12 @@ import { useMemo } from 'react';
 import { BufferAttribute, BufferGeometry } from 'three';
 import { groundMaterial, cityMaterial } from '../gfx/materials';
 import { GeoBuilder, MODE } from '../gfx/geo';
-import { terrainHeight } from '../world/terrain';
+import { seaward, terrainHeight } from '../world/terrain';
 
 /** Flat disc under the city, rising into hills. Roads and paving are drawn by the ground shader. */
 function buildGround() {
   const radii = [0, 8, 16, 25, 40, 60, 85, 110, 135, 155, 162, 168, 176, 186, 198, 212, 228, 246, 268, 294, 326, 364, 410, 470, 540];
-  const segments = 120;
+  const segments = 180;
   const pos: number[] = [];
   const index: number[] = [];
   radii.forEach((r) => {
@@ -43,8 +43,10 @@ function buildMountains() {
     const rng = createRng(seed);
     const crest = Array.from({ length: steps }, (_, i) => {
       const a = (i / steps) * Math.PI * 2;
+      // The range sinks away where the sea is.
+      const open = 1 - seaward(Math.cos(a), Math.sin(a));
       const swell = 0.55 + 0.25 * Math.sin(a * 3 + seed) + 0.2 * Math.sin(a * 7 + seed * 2);
-      return peak * swell * (i % 2 ? rng.range(0.5, 0.75) : rng.range(0.85, 1.15));
+      return open * peak * swell * (i % 2 ? rng.range(0.5, 0.75) : rng.range(0.85, 1.15));
     });
     const rows = [0, 0.35, 0.7, 1];
     const jitter = rows.map(() => crest.map(() => [rng.range(-1, 1), rng.range(-1, 1)] as const));
@@ -63,7 +65,7 @@ function buildMountains() {
         points.push(...p, ...q, ...u, ...q, ...v, ...u);
       }
     }
-    b.tris(points, '#41538a', { mode: MODE.solid });
+    b.tris(points, '#7c7fd0', { mode: MODE.solid });
   }
   return b.build();
 }
