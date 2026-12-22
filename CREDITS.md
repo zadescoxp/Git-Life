@@ -2,13 +2,14 @@
 
 ## Art
 
-All models, textures, shaders and icons are made in code in this repository. No outside models, images or sounds are used.
+All models, characters, stickers, textures, shaders and icons are made in code in this repository. No outside models, images or sounds are used.
 
-## Font
+## Fonts
 
 | Asset | Author | Licence | Source |
 |---|---|---|---|
 | Overpass | The Overpass Project Authors | SIL Open Font License 1.1 | https://github.com/RedHatOfficial/Overpass |
+| Chango | Fontstage | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Chango |
 
 ## Libraries that ship with the game
 
