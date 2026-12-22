@@ -7,7 +7,15 @@ export type Intent = {
   strafe: number;
   run: boolean;
   jump: boolean;
+  /** One-off actions: true for the single frame after the key goes down. */
+  throw?: boolean;
+  grab?: boolean;
+  stick?: boolean;
+  flop?: boolean;
 };
+
+type Act = 'throw' | 'grab' | 'stick' | 'flop';
+const ACTS: Record<string, Act> = { KeyE: 'grab', KeyF: 'stick', KeyR: 'flop' };
 
 const KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'run' | 'jump'> = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left',
@@ -21,6 +29,11 @@ export class Input {
   lastLook = -10;
   private held = new Set<string>();
   private dragging = false;
+  private pressed = new Set<Act>();
+  /** How far the mouse has gone since the button went down, to tell a click from a drag. */
+  private dragged = 0;
+  /** This browser won't capture the mouse, so a plain click has to throw. */
+  private noLock = false;
 
   attach(canvas: HTMLElement): () => void {
     const stop = new AbortController();
@@ -29,6 +42,9 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       if (!playing() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'KeyT' && !e.repeat) useUi.getState().toggleHour();
+      const act = ACTS[e.code];
+      if (act && !e.repeat) this.pressed.add(act);
       const key = KEYS[e.code];
       if (!key) return;
       e.preventDefault();
@@ -43,15 +59,24 @@ export class Input {
     canvas.addEventListener('pointerdown', (e) => {
       if (!playing()) return;
       this.dragging = true;
+      this.dragged = 0;
+      if (document.pointerLockElement === canvas) {
+        this.pressed.add('throw');
+        return;
+      }
       // Dragging still works where the browser refuses to capture the pointer.
       if (e.pointerType === 'mouse' && !document.pointerLockElement) {
         const lock = canvas.requestPointerLock?.() as Promise<void> | undefined;
-        lock?.catch(() => undefined);
+        lock?.catch(() => (this.noLock = true));
       }
     }, on);
-    window.addEventListener('pointerup', () => (this.dragging = false), on);
+    window.addEventListener('pointerup', () => {
+      if (this.dragging && this.dragged < 5 && this.noLock && playing()) this.pressed.add('throw');
+      this.dragging = false;
+    }, on);
     window.addEventListener('pointermove', (e) => {
       if (!playing() || !(this.dragging || document.pointerLockElement === canvas)) return;
+      this.dragged += Math.abs(e.movementX) + Math.abs(e.movementY);
       this.look.yaw -= e.movementX * 0.0026;
       this.look.pitch = Math.min(1.15, Math.max(-0.42, this.look.pitch + e.movementY * 0.0022));
       this.lastLook = performance.now() / 1000;
@@ -66,6 +91,7 @@ export class Input {
     const unsubscribe = useUi.subscribe((s) => {
       if (!s.settingsOpen) return;
       this.held.clear();
+      this.pressed.clear();
       if (document.pointerLockElement) document.exitPointerLock();
     });
     return () => {
@@ -76,7 +102,10 @@ export class Input {
 
   read(): Intent {
     const h = (k: string) => (this.held.has(k) ? 1 : 0);
-    return { forward: h('up') - h('down'), strafe: h('right') - h('left'), run: this.held.has('run'), jump: this.held.has('jump') };
+    const intent: Intent = { forward: h('up') - h('down'), strafe: h('right') - h('left'), run: this.held.has('run'), jump: this.held.has('jump') };
+    for (const act of this.pressed) intent[act] = true;
+    this.pressed.clear();
+    return intent;
   }
 }
 
