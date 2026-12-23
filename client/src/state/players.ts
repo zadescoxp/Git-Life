@@ -9,8 +9,8 @@ export type PlayerEntry = {
 };
 
 /**
- * Every player in the world, local and remote. It has no React or Three.js in it: physics, mock
- * townsfolk and later the network write to it, and the renderer only reads.
+ * Every player in the world, local and remote. It has no React or Three.js in it: physics, passers-by
+ * and the live connection write to it, and the renderer only reads.
  */
 export class PlayerStore {
   readonly entries = new Map<string, PlayerEntry>();
@@ -30,14 +30,14 @@ export class PlayerStore {
   set(id: string, state: PlayerState) {
     const e = this.entries.get(id);
     if (!e) return;
-    Object.assign(e.state, state);
-    Object.assign(e.target, state);
+    Object.assign(e.state, state, { seat: state.seat });
+    Object.assign(e.target, state, { seat: state.seat });
   }
 
   /** For everyone else: smoothed by `ease`. */
   receive(id: string, state: PlayerState) {
     const e = this.entries.get(id);
-    if (e) Object.assign(e.target, state);
+    if (e) Object.assign(e.target, state, { seat: state.seat });
   }
 
   ease(dt: number, localId: string) {
@@ -50,6 +50,7 @@ export class PlayerStore {
       state.yaw += angleDelta(state.yaw, target.yaw) * k;
       state.speed += (target.speed - state.speed) * k;
       state.grounded = target.grounded;
+      state.seat = target.seat;
     }
   }
 }
