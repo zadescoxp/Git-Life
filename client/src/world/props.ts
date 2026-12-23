@@ -109,61 +109,6 @@ export function pine(detail: 'near' | 'mid' | 'far', seed: number, frost: number
   });
 }
 
-/** Picket fence round a plot, open at the front for the path, plus the path and a letterbox. */
-export function yard(width: number, depth: number) {
-  return build((b) => {
-    const hw = width / 2 - 0.3;
-    const hd = depth / 2 - 0.4;
-    const gate = 1.25;
-    const run = (x0: number, z0: number, x1: number, z1: number) => {
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const yaw = Math.atan2(-(z1 - z0), x1 - x0);
-      b.group([x0, 0, z0], yaw, () => {
-        for (const y of [0.3, 0.62]) b.box(len, 0.07, 0.05, len / 2, y, 0, P.trim, {});
-        const n = Math.floor(len / 0.42);
-        for (let i = 0; i <= n; i++) {
-          const x = (i / n) * len;
-          b.box(i === 0 || i === n ? 0.14 : 0.1, i === 0 || i === n ? 1 : 0.84, 0.06, x, 0, 0.04, P.trim, {});
-        }
-      });
-    };
-    run(-hw, hd, -gate, hd);
-    run(gate, hd, hw, hd);
-    run(-hw, -hd, -hw, hd);
-    run(hw, -hd, hw, hd);
-    const rng = createRng(5);
-    for (let i = 0; i < 7; i++) {
-      const z = hd + 0.5 - i * 0.78;
-      b.cyl(0.52, 0.56, 0.06, 7, rng.range(-0.14, 0.14), 0, z, i % 2 ? P.stone : P.stoneDark, { mode: MODE.bare });
-    }
-    b.box(0.09, 1.05, 0.09, gate + 0.45, 0, hd + 0.35, P.woodDark);
-    b.box(0.26, 0.24, 0.42, gate + 0.45, 1.05, hd + 0.35, P.red);
-  });
-}
-
-/** Marks an empty plot: corner stakes with rope, and a board with a coin on it. */
-export function forSaleSign(width: number, depth: number) {
-  return build((b) => {
-    const hw = width / 2 - 0.6;
-    const hd = depth / 2 - 0.6;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      b.cyl(0.07, 0.09, 0.8, 5, sx * hw, 0, sz * hd, P.logLight);
-      b.cyl(0.08, 0.08, 0.14, 5, sx * hw, 0.66, sz * hd, P.red, { mode: MODE.bare });
-    }
-    for (const s of [-1, 1]) {
-      b.box(hw * 2, 0.03, 0.03, 0, 0.6, s * hd, P.logEnd, { mode: MODE.bare });
-      b.box(0.03, 0.03, hd * 2, s * hw, 0.6, 0, P.logEnd, { mode: MODE.bare });
-    }
-    b.group([0, 0, hd - 0.8], 0, () => {
-      for (const s of [-1, 1]) b.box(0.12, 1.9, 0.12, s * 0.75, 0, 0, P.woodDark);
-      b.box(1.8, 1, 0.1, 0, 0.85, 0.05, P.wood, {});
-      b.box(1.62, 0.82, 0.04, 0, 0.94, 0.11, P.cream, { mode: MODE.bare });
-      b.cyl(0.27, 0.27, 0.05, 14, 0, 1.35, 0.15, P.gold, { rot: [Math.PI / 2, 0, 0], mode: MODE.bare });
-      b.cyl(0.19, 0.19, 0.07, 14, 0, 1.35, 0.15, P.brass, { rot: [Math.PI / 2, 0, 0], mode: MODE.bare });
-    });
-  });
-}
-
 export function bench() {
   return build((b) => {
     for (const s of [-1, 1]) {
