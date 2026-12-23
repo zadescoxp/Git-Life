@@ -5,7 +5,8 @@ const TOKEN = 'commit-casino:visit';
 
 /**
  * The line to the server. It only passes messages on: the server decides what is allowed, and the
- * game shows whatever it says. The token lives in this tab alone, so a second tab is a second player.
+ * game shows whatever it says. A guest's token lives in this tab alone, so a second tab is a second
+ * guest. Signed-in players are known by a cookie this code can't read.
  */
 class Connection {
   private socket: WebSocket | null = null;
@@ -59,7 +60,7 @@ class Connection {
     socket.onmessage = (e) => {
       const message = JSON.parse(String(e.data)) as ServerMessage;
       if (message.t === 'welcome') {
-        saveToken(message.token);
+        if (message.token) saveToken(message.token);
         this.retry = 0;
       }
       receive(message);
