@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { ECONOMY, type Account } from '@commit-city/shared';
+import { CASINO, dayStart, ECONOMY, GAMES, weekStart, type Account, type GameId, type Leader, type Leaders } from '@commit-city/shared';
 import { HOUSE, type Entry, type Reason } from './casino/bank';
 import { earnedChips, recount } from './chips';
 import type { Db, Query } from './db';
@@ -8,6 +8,9 @@ import type { GitHubHistory } from './github';
 const DAY = 86_400_000;
 const SESSION_DAYS = 30;
 const MAX_BATCH = 500;
+const TICKET_FOR = CASINO.cruise.ticketHours * 3_600_000;
+/** How far down the boards go. Enough for most players to find themselves. */
+const LONGEST_BOARD = 100;
 
 /**
  * `chips` and `in_play` are only ever changed in the same step that writes the ledger, so the ledger
@@ -44,6 +47,15 @@ create table if not exists ledger (
   check (from_account <> to_account)
 );
 create index if not exists ledger_player on ledger (player, at);
+create index if not exists ledger_at on ledger (at);
+alter table players add column if not exists ashore_at timestamptz;
+create table if not exists scores (
+  player text not null references players (id),
+  game text not null,
+  score integer not null check (score > 0),
+  at timestamptz not null
+);
+create index if not exists scores_game on scores (game, score desc);
 create table if not exists sessions (
   token_hash text primary key,
   player text not null references players (id),
@@ -68,7 +80,17 @@ update players p set chips = p.chips + s.chips, in_play = p.in_play + s.in_play 
 
 type Move = Pick<Entry, 'at' | 'from' | 'to' | 'amount' | 'reason' | 'ref' | 'no'> & { run: string; player: string };
 /** A signed-in player on their way into the room. */
-export type SavedPlayer = { id: string; name: string; chips: number; rescuedAt: number };
+export type SavedPlayer = {
+  id: string;
+  name: string;
+  chips: number;
+  rescuedAt: number;
+  /** Holds a ticket for the ship. */
+  aboard: boolean;
+  /** What the arcade has paid them today. */
+  prizesToday: number;
+};
+type Score = { player: string; game: GameId; score: number; at: number };
 
 export type AccountsOptions = {
   now?: () => number;
@@ -83,6 +105,9 @@ export class Accounts {
   credited: (id: string, chips: number) => void = () => {};
   private readonly run = randomUUID();
   private pending: Move[] = [];
+  private scores: Score[] = [];
+  /** When people went ashore, by player. */
+  private ashores = new Map<string, number>();
   private writing: Promise<void> | null = null;
   private failures = 0;
   private retry: NodeJS.Timeout | null = null;
@@ -111,12 +136,34 @@ export class Accounts {
     // Whatever the tables hand back while closing is returned from the ledger at the next start.
     if (this.closed) return;
     this.pending.push({ ...entry, run: this.run, player });
+    this.soon();
+  }
+
+  /** A finished arcade game, for the boards. */
+  scored(player: string, game: GameId, score: number, at: number) {
+    if (this.closed || score <= 0) return;
+    this.scores.push({ player, game, score, at });
+    this.soon();
+  }
+
+  /** The end of a ticket. Buying one is a move like any other, so the ledger already knows about that. */
+  ashore(player: string, at: number) {
+    if (this.closed) return;
+    this.ashores.set(player, at);
+    this.soon();
+  }
+
+  private soon() {
     if (!this.writing && !this.retry) void this.flush().catch(() => {});
+  }
+
+  private get waiting() {
+    return this.pending.length + this.scores.length + this.ashores.size > 0;
   }
 
   /** Writes down everything so far. */
   async flush(): Promise<void> {
-    while (this.writing || this.pending.length > 0) {
+    while (this.writing || this.waiting) {
       this.writing ??= this.writeBatch().finally(() => (this.writing = null));
       await this.writing;
     }
@@ -127,8 +174,19 @@ export class Accounts {
     // Moves that happen together, such as a bet and its payout, are written together.
     await null;
     try {
-      await this.db.query(WRITE, [JSON.stringify(batch)]);
+      if (batch.length > 0) await this.db.query(WRITE, [JSON.stringify(batch)]);
       this.pending.splice(0, batch.length);
+      const scores = this.scores.slice(0, MAX_BATCH);
+      if (scores.length > 0) {
+        await this.db.query(
+          `insert into scores (player, game, score, at) select player, game, score, to_timestamp(at / 1000.0)
+           from jsonb_to_recordset($1::text::jsonb) as r(player text, game text, score integer, at float8)`, [JSON.stringify(scores)]);
+      }
+      this.scores.splice(0, scores.length);
+      for (const [player, at] of [...this.ashores]) {
+        await this.db.query('update players set ashore_at = $2 where id = $1', [player, new Date(at)]);
+        if (this.ashores.get(player) === at) this.ashores.delete(player);
+      }
       if (this.failures > 0) this.o.log('Chips are being saved again.');
       this.failures = 0;
     } catch (error) {
@@ -153,11 +211,14 @@ export class Accounts {
   enter(id: string, arrive: (player: SavedPlayer) => void): Promise<void> {
     return this.alone(async () => {
       await this.flush();
-      const [p] = await this.db.query<{ username: string; chips: number; rescued: number | null }>(
-        `select username, chips::float8 as chips, (select extract(epoch from max(at))::float8 * 1000 from ledger where player = $1 and reason = 'rescue') as rescued
-         from players where id = $1`, [id]);
+      const now = this.o.now();
+      const [p] = await this.db.query<{ username: string; chips: number; rescued: number | null; aboard: boolean; prizes: number }>(
+        `select username, chips::float8 as chips, (select extract(epoch from max(at))::float8 * 1000 from ledger where player = $1 and reason = 'rescue') as rescued,
+           exists (select 1 from ledger where player = $1 and reason = 'ticket' and at > $2 and (players.ashore_at is null or at > players.ashore_at)) as aboard,
+           (select coalesce(sum(amount), 0)::float8 from ledger where player = $1 and reason = 'prize' and at >= $3) as prizes
+         from players where id = $1`, [id, new Date(now - TICKET_FOR), new Date(dayStart(now))]);
       if (!p) throw new Error(`no player ${id}`);
-      arrive({ id, name: p.username, chips: p.chips, rescuedAt: p.rescued ?? 0 });
+      arrive({ id, name: p.username, chips: p.chips, rescuedAt: p.rescued ?? 0, aboard: p.aboard, prizesToday: p.prizes });
     });
   }
 
@@ -199,6 +260,29 @@ export class Accounts {
       `select username, (chips + in_play)::float8 as chips, extract(year from joined_github at time zone 'utc')::int as since,
          contributions, counted, earned::float8 as earned, added::float8 as added from players where id = $1`, [id]);
     return p ?? null;
+  }
+
+  /** The boards. Everything on them was worked out here, from the ledger and from games played again. */
+  async leaders(): Promise<Leaders> {
+    await this.flush();
+    const since = weekStart(this.o.now());
+    const start = new Date(since);
+    const chips = await this.db.query<Leader>('select username as name, (chips + in_play)::float8 as value from players order by value desc, name limit $1', [LONGEST_BOARD]);
+    // Chips only join or leave a player's own when the house is on the other side.
+    const won = await this.db.query<Leader>(
+      `select p.username as name, sum(case when l.from_account = $1 then l.amount when l.to_account = $1 then -l.amount else 0 end)::float8 as value
+       from ledger l join players p on p.id = l.player
+       where l.at >= $2 and l.reason not in ('welcome', 'commits', 'rescue', 'ticket')
+       group by p.id, p.username having sum(case when l.from_account = $1 then l.amount when l.to_account = $1 then -l.amount else 0 end) > 0
+       order by value desc, name limit $3`, [HOUSE, start, LONGEST_BOARD]);
+    const best = async (game: GameId, from: Date | null) => this.db.query<Leader>(
+      `select name, value from (
+         select p.username as name, s.score::float8 as value, s.at, row_number() over (partition by s.player order by s.score desc, s.at) as nth
+         from scores s join players p on p.id = s.player where s.game = $1 and ($2::timestamptz is null or s.at >= $2::timestamptz)
+       ) as tries where nth = 1 order by value desc, at limit $3`, [game, from, LONGEST_BOARD]);
+    const arcade = {} as Leaders['arcade'];
+    for (const game of GAMES) arcade[game] = { week: await best(game, start), ever: await best(game, null) };
+    return { since: start.toISOString(), chips, won, arcade };
   }
 
   /** Starts a session and returns its secret. Only a hash is stored, so a leaked database signs nobody in. */
