@@ -1,4 +1,4 @@
-import { CITY, RING_ROADS } from '@commit-city/shared';
+import { PLACE } from '@commit-city/shared';
 import { MeshDepthMaterial, MeshLambertMaterial, type WebGLProgramParametersWithUniforms } from 'three';
 import {
   COLOR_STAGE, FOG_STAGE, FRAGMENT_PARS, GROUND_PARS, LIGHT_STAGE, NORMAL_STAGE, RIG_GLSL,
@@ -6,26 +6,25 @@ import {
 } from './shaders';
 import { cityUniforms } from './uniforms';
 
-type Variant = 'city' | 'ground' | 'avatar' | 'sticker';
+type Variant = 'city' | 'ground' | 'avatar' | 'sticker' | 'print';
 
 const f = (n: number) => n.toFixed(5);
 
+const { room, loop, round } = PLACE;
 const GROUND_DEFINES = `
-#define GROUND
-#define AVENUES ${f(CITY.avenueCount)}
-#define AVENUE_OFFSET ${f(CITY.avenueOffset)}
-#define AVENUE_START ${f(CITY.avenueStart)}
-#define AVENUE_END ${f(CITY.avenueEnd)}
-#define RING_A ${f(RING_ROADS[0].radius)}
-#define RING_B ${f(RING_ROADS[1].radius)}
-#define RING_C ${f(RING_ROADS[2].radius)}
-#define ROAD_HALF ${f(CITY.roadHalfWidth)}
-#define STREET_HALF ${f(CITY.streetHalfWidth)}
-#define SQUARE_R ${f(CITY.squareRadius)}
+#define ROOM vec4(${f(room.x)}, ${f(room.z)}, ${f(room.hx)}, ${f(room.hz)})
+#define LOOP vec4(${f(loop.x)}, ${f(loop.z)}, ${f(loop.hx)}, ${f(loop.hz)})
+#define LOOP_CORNER ${f(loop.corner)}
+#define ROUND vec3(${f(round.x)}, ${f(round.z)}, ${f(round.radius)})
+#define ROAD_HALF ${f(PLACE.roadHalf)}
+#define PAVEMENT ${f(PLACE.pavement)}
 `;
+const DEFINES: Record<Variant, string> = {
+  city: '', ground: `#define GROUND\n${GROUND_DEFINES}`, avatar: '#define AVATAR\n', sticker: '#define STICKER\n', print: '#define PRINTED\n',
+};
 
 function patchVertex(shader: WebGLProgramParametersWithUniforms, variant: Variant, depth: boolean) {
-  const defines = `${variant === 'sticker' ? '#define STICKER\n' : ''}${variant === 'avatar' ? '#define AVATAR\n' : ''}${depth ? '#define DEPTH_PASS\n' : ''}`;
+  const defines = `${variant === 'ground' ? '' : DEFINES[variant]}${depth ? '#define DEPTH_PASS\n' : ''}`;
   let v = shader.vertexShader;
   v = v.replace('#include <common>', `#include <common>\n${defines}${VERTEX_PARS}${variant === 'avatar' ? RIG_GLSL : ''}`);
   if (variant === 'avatar') {
@@ -47,6 +46,14 @@ function patchVertex(shader: WebGLProgramParametersWithUniforms, variant: Varian
     v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_DECORATION}`);
   }
   if (variant === 'sticker') v = v.replace('#include <color_vertex>', '#include <color_vertex>\nvSticker = uv;');
+  // Instances choose their part of the sheet, such as which card. The rest of the model stays put.
+  if (variant === 'print') {
+    v = v.replace('#include <color_vertex>', `#include <color_vertex>
+      vSticker = uv;
+      #ifdef USE_INSTANCING
+        vSticker += aInst.xy * step(0.5, aMat.z);
+      #endif`);
+  }
   if (!depth) {
     v = v.replace(
       '#include <project_vertex>',
@@ -76,7 +83,7 @@ function createMaterial(variant: Variant): MeshLambertMaterial {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, cityUniforms);
     patchVertex(shader, variant, false);
-    const defines = `${variant === 'sticker' ? '#define STICKER\n' : ''}${variant === 'ground' ? GROUND_DEFINES : ''}${variant === 'avatar' ? '#define AVATAR\n' : ''}`;
+    const defines = DEFINES[variant];
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${defines}${FRAGMENT_PARS}${variant === 'ground' ? GROUND_PARS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOR_STAGE}`)
@@ -105,5 +112,6 @@ export const stickerMaterial = createMaterial('sticker');
 stickerMaterial.polygonOffset = true;
 stickerMaterial.polygonOffsetFactor = -2;
 stickerMaterial.polygonOffsetUnits = -2;
+export const printMaterial = createMaterial('print');
 export const cityDepthMaterial = createDepthMaterial('city');
 export const avatarDepthMaterial = createDepthMaterial('avatar');
