@@ -342,7 +342,7 @@ describe('slot machines', () => {
 describe('the live game', () => {
   const table = (over: Partial<PublicTable> = {}): PublicTable => ({ id: 'comet', round: 1, phase: 'betting', left: 9000, seats: [null, null, null, null, null], dealer: { cards: [], total: 0 }, turn: null, ...over });
   const player = (id: string, bot = false) => ({ id, name: id, character: 'orbo' as const, bot, chips: 500, bet: 0, hands: [] });
-  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, machines: [{ id: 0, player: null, stops: [0, 0, 0] }] });
+  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', saved: false, name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, machines: [{ id: 0, player: null, stops: [0, 0, 0] }] });
   beforeEach(() => useLive.setState({ status: 'off', me: null, seat: null, people: {}, tables: {}, machines: {} }));
 
   it('only sits you where the server says you are', () => {
