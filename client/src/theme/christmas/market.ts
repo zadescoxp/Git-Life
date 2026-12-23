@@ -102,8 +102,8 @@ export function marketStall(detail: 'near' | 'far', goods: number): BufferGeomet
     b.box(0.12, 2.75, 0.12, sx * (w / 2 - 0.08), 0, -1, P.woodDark);
   }
   b.box(w, 2.5, 0.08, 0, 0, -1.05, P.wood, { mode: MODE.bare });
-  b.box(w - 0.1, 0.95, 0.1, 0, 0, 0.98, P.logLight, { mode: MODE.bare });
-  b.box(w + 0.25, 0.09, 1, 0, 0.95, 0.75, P.logEnd, { mode: MODE.bare });
+  b.box(w - 0.1, 0.95, 0.1, 0, 0, 0.98, P.tan, { mode: MODE.bare });
+  b.box(w + 0.25, 0.09, 1, 0, 0.95, 0.75, P.cream, { mode: MODE.bare });
   for (const s of [-1, 1]) b.box(0.07, 0.95, 1.9, s * (w / 2 - 0.06), 0, 0, P.wood, { mode: MODE.bare });
 
   // Striped awning with a scalloped edge. White stripes stay white; the others take the stall's tint.
@@ -132,7 +132,7 @@ export function marketStall(detail: 'near' | 'far', goods: number): BufferGeomet
   lightString(b, [-(w + 0.7) / 2, 2.02, 1.56], [(w + 0.7) / 2, 2.02, 1.56], { spacing: near ? 0.3 : 0.7, sag: 0.02, size: near ? 0.05 : 0.08, glow: 3.4 });
 
   if (near) {
-    const shelf = (y: number) => b.box(w - 0.3, 0.05, 0.3, 0, y, -0.82, P.logEnd, { mode: MODE.bare });
+    const shelf = (y: number) => b.box(w - 0.3, 0.05, 0.3, 0, y, -0.82, P.cream, { mode: MODE.bare });
     shelf(1.45);
     shelf(1.9);
     const palette = [P.red, P.gold, P.green, P.cream, P.blue];
@@ -162,54 +162,6 @@ export function marketStall(detail: 'near' | 'far', goods: number): BufferGeomet
       b.cyl(0.31, 0.31, 0.04, 12, 1, 1.44, 0.75, P.woodDark, { mode: MODE.bare });
     }
     wreath(b, 0, 0.5, 1.08, 0.24, MODE.bare);
-  }
-  return b.build();
-}
-
-/** Timber arch at each way into the square. Local +Z faces out along the avenue. */
-export function gateArch(detail: 'near' | 'far'): BufferGeometry {
-  const near = detail === 'near';
-  const b = new GeoBuilder();
-  const span = 4.6;
-  const o = { mode: MODE.bare };
-  for (const s of [-1, 1]) {
-    b.box(0.75, 0.5, 0.75, s * span, 0, 0, P.stone);
-    b.box(0.32, 4.4, 0.32, s * span, 0.4, 0, P.woodDark, o);
-    b.ball(0.32, s * span, 0.55, 0, P.snow, o, [1.5, 0.4, 1.5], 8);
-  }
-  const n = 14;
-  const at = (i: number, r: number): [number, number] => {
-    const a = Math.PI - (i / n) * Math.PI;
-    return [Math.cos(a) * r, 4.6 + Math.sin(a) * r * 0.42];
-  };
-  for (let i = 0; i < n; i++) {
-    const [x0, y0] = at(i, span);
-    const [x1, y1] = at(i + 1, span);
-    const len = Math.hypot(x1 - x0, y1 - y0) + 0.1;
-    const rot: [number, number, number] = [0, 0, Math.atan2(y1 - y0, x1 - x0)];
-    const mx = (x0 + x1) / 2;
-    const my = (y0 + y1) / 2;
-    b.boxAt(len, 0.3, 0.34, mx, my, 0, P.wood, { ...o, rot });
-    b.boxAt(len, 0.13, 0.42, mx, my + 0.2, 0, P.snow, { ...o, rot });
-    if (near) for (let k = 0; k < 3; k++) {
-      const t = (k + 0.5) / 3;
-      const gx = x0 + (x1 - x0) * t;
-      const gy = y0 + (y1 - y0) * t - 0.16;
-      for (const s of [-1, 1]) b.ico(0.17, 0, gx, gy, s * 0.17, k % 2 ? P.pineLight : P.pine, o);
-    }
-    for (const s of [-1, 1]) {
-      for (let k = 0; k < (near ? 2 : 1); k++) {
-        const t = near ? 0.25 + k * 0.5 : 0.5;
-        b.octa(near ? 0.075 : 0.1, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - 0.14, s * 0.33, LIGHT.warm, { mode: MODE.bulb, glow: 3.6, id: b.newId() });
-      }
-    }
-  }
-  star(b, 0, 4.6 + span * 0.42 + 0.65, 0, 0.5);
-  if (near) {
-    for (const s of [-1, 1]) {
-      wreath(b, s * span, 3.5, 0.24, 0.36, MODE.bare);
-      b.group([0, 0, 0], Math.PI, () => wreath(b, s * span, 3.5, 0.24, 0.36, MODE.bare));
-    }
   }
   return b.build();
 }
