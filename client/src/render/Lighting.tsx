@@ -1,4 +1,4 @@
-import { insideCasino } from '@commit-city/shared';
+import { indoors } from '@commit-city/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { Color, DirectionalLight, Object3D, Vector3 } from 'three';
@@ -85,7 +85,7 @@ export function Lighting({ theme, shadowSize, shadowRange }: { theme: Theme; sha
     const me = players.entries.get(LOCAL_ID)?.state;
     const l = light.current;
     if (!me || !l) return;
-    const { direction, right, up } = insideCasino(camera.position.x, camera.position.z) ? ceiling : sky;
+    const { direction, right, up } = indoors(camera.position.x, camera.position.z) ? ceiling : sky;
     // Aim a little ahead of the camera, and move in whole shadow texels so edges don't crawl.
     camera.getWorldDirection(look);
     look.y = 0;
