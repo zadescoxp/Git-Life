@@ -1,13 +1,14 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
-  CASINO, distanceToRoad, ECONOMY, MACHINES, machineSpot, PLACE, REACH, readClientMessage, seatSpot, TABLES,
+  CASINO, distanceToRoad, ECONOMY, MACHINES, machineSpot, PLACE, POKER_TABLES, pokerSpot, REACH, readClientMessage, seatSpot, TABLES,
   type CharacterId, type PlayerState, type PublicMachine, type PublicPerson, type Refusal, type ServerMessage,
 } from '@commit-city/shared';
 import type { SavedPlayer } from '../accounts';
 import { Bank, HOUSE, type Entry } from './bank';
 import { Blackjack } from './blackjack';
 import { Bots, type Bot } from './bots';
-import { Shoe } from './shoe';
+import { Poker } from './poker';
+import { Shoe, shuffled } from './shoe';
 import { SlotMachine, type Spin } from './slots';
 
 const MINUTE = 60_000;
@@ -50,6 +51,7 @@ type Person = {
 export class Room {
   readonly bank: Bank;
   readonly tables: Map<string, Blackjack>;
+  readonly poker: Map<string, Poker>;
   readonly bots: Bots;
   private readonly machines: SlotMachine[];
   private readonly atMachine = new Map<number, { id: string; name: string; character: CharacterId; bot: boolean }>();
@@ -69,9 +71,21 @@ export class Room {
       changed: () => this.dirty.add(t.id),
       freed: (id) => this.bots.freed(id),
     }, this.now)]));
+    this.poker = new Map(POKER_TABLES.map((t) => [t.id, new Poker({
+      ...t, bank: this.bank,
+      deck: () => shuffled(1),
+      mayDeal: () => !t.saved || !vault || vault.saving,
+      changed: () => this.dirty.add(t.id),
+      freed: (id) => this.bots.freed(id),
+      dealt: (id, hand, cards) => {
+        const p = this.people.get(id);
+        if (p) this.tell(p, { t: 'hole', table: t.id, hand, cards });
+      },
+    }, this.now)]));
     this.bots = new Bots({
       bank: this.bank,
       tables: TABLES.map((t) => ({ table: this.tables.get(t.id)!, min: t.min, max: t.max })),
+      poker: POKER_TABLES.map((info) => ({ table: this.poker.get(info.id)!, info })),
       machines: this.machines,
       playerAt: (m) => this.atMachine.get(m)?.id ?? null,
       sitAt: (m, bot) => this.setMachine(m, bot ? { id: bot.id, name: bot.name, character: bot.character, bot: true } : null),
@@ -91,6 +105,7 @@ export class Room {
     if (this.size === 0) return;
     this.bots.tick(this.now);
     for (const table of this.tables.values()) table.tick(this.now);
+    for (const table of this.poker.values()) table.tick(this.now);
     this.flush();
   }
 
@@ -183,11 +198,14 @@ export class Room {
         this.tellAll({ t: 'person', person: this.publicPerson(p) });
         return null;
       case 'sit': {
-        const table = this.tables.get(m.table);
+        const table = this.tables.get(m.table) ?? this.poker.get(m.table);
         if (!table || !(m.seat in table.seats)) return 'notAllowed';
         if (this.sitting(p)) return 'notNow';
-        const spot = seatSpot(TABLES.find((t) => t.id === m.table)!, m.seat);
+        const poker = POKER_TABLES.find((t) => t.id === m.table);
+        const spot = poker ? pokerSpot(poker, m.seat) : seatSpot(TABLES.find((t) => t.id === m.table)!, m.seat);
         if (Math.hypot(p.at.x - spot.x, p.at.z - spot.z) > REACH) return 'tooFar';
+        // Practice chips are free, so they must never be won by somebody whose chips are kept.
+        if (poker && poker.saved !== p.saved) return p.saved ? 'practiceOnly' : 'signInFirst';
         const no = table.sit({ id: p.id, name: p.name, character: p.character, bot: false }, m.seat);
         if (!no) p.at = { ...p.at, ...spot, speed: 0 };
         return no;
@@ -209,10 +227,17 @@ export class Room {
         return null;
       case 'bet':
       case 'act': {
-        const table = this.tableOf(p.id);
+        const table = this.blackjackOf(p.id);
         if (!table) return 'notSeated';
         if (m.t === 'bet' && m.amount > 0 && !this.safe(p)) return 'notSaving';
         return m.t === 'bet' ? table.bet(p.id, m.amount) : table.act(p.id, m.no, m.action);
+      }
+      case 'buyIn':
+      case 'play': {
+        const table = this.pokerOf(p.id);
+        if (!table) return 'notSeated';
+        if (m.t === 'play') return table.act(p.id, m.no, m.move, m.to);
+        return this.safe(p) ? table.buyIn(p.id, m.amount) : 'notSaving';
       }
       case 'spin': {
         if (p.machine === null) return 'notSeated';
@@ -226,7 +251,11 @@ export class Room {
         return null;
       }
       case 'refill': {
-        const table = this.tableOf(p.id);
+        const poker = this.pokerOf(p.id);
+        const stack = poker?.seats[poker.seatOf(p.id)];
+        if (stack && stack.stack > 0) return 'stillHaveChips';
+        if (stack && stack.cards.length > 0) return 'notNow';
+        const table = this.blackjackOf(p.id);
         const betting = table?.seats[table.seatOf(p.id)];
         if (betting && (betting.bet > 0 || betting.hands.length > 0)) return 'notNow';
         if (this.bank.balance(p.id) >= TABLES[0]!.min) return 'stillHaveChips';
@@ -285,6 +314,7 @@ export class Room {
       t: 'welcome', id: p.id, token: p.saved ? null : p.token, saved: p.saved, name: p.name, chips: this.bank.balance(p.id),
       people: [...this.people.values()].filter((o) => o.line && o !== p).map((o) => this.publicPerson(o)),
       tables: [...this.tables.values()].map((t) => t.view()),
+      poker: [...this.poker.values()].map((t) => t.view()),
       machines: this.machines.map((m) => this.publicMachine(m.id)),
     });
     this.tellAll({ t: 'person', person: this.publicPerson(p) }, p);
@@ -297,14 +327,24 @@ export class Room {
     if (Math.hypot(at.x, at.z) > PLACE.edge + 1 || at.y < -1 || at.y > 12 || !Number.isFinite(distanceToRoad(at.x, at.z))) return;
     const seconds = (this.now - p.movedAt) / 1000;
     if (p.movedAt > 0 && Math.hypot(at.x - p.at.x, at.z - p.at.z) > MAX_SPEED * Math.min(seconds, 3) + 1.5) return;
+    const same = at.x === p.at.x && at.y === p.at.y && at.z === p.at.z && at.yaw === p.at.yaw && at.speed === p.at.speed;
     p.at = at;
     p.movedAt = this.now;
-    this.moved.add(p.id);
+    if (!same) this.moved.add(p.id);
   }
 
-  private tableOf(id: string): Blackjack | null {
+  private blackjackOf(id: string): Blackjack | null {
     for (const t of this.tables.values()) if (t.seatOf(id) >= 0) return t;
     return null;
+  }
+
+  private pokerOf(id: string): Poker | null {
+    for (const t of this.poker.values()) if (t.seatOf(id) >= 0) return t;
+    return null;
+  }
+
+  private tableOf(id: string): Blackjack | Poker | null {
+    return this.blackjackOf(id) ?? this.pokerOf(id);
   }
 
   private sitting(p: Person) {
@@ -350,9 +390,11 @@ export class Room {
   /** Tables that changed go to everyone, and players there hear what they have left. */
   private flush() {
     for (const id of this.dirty) {
-      const table = this.tables.get(id)!;
-      this.tellAll({ t: 'table', table: table.view() });
-      for (const s of table.seats) {
+      const table = this.tables.get(id);
+      const poker = this.poker.get(id);
+      if (table) this.tellAll({ t: 'table', table: table.view() });
+      if (poker) this.tellAll({ t: 'poker', table: poker.view() });
+      for (const s of (table ?? poker)!.seats) {
         const p = s && this.people.get(s.id);
         if (p) this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
       }
