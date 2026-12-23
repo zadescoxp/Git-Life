@@ -27,12 +27,12 @@ class Connection {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
-  /** Reports where you are, about ten times a second and only when it has changed. */
+  /** Reports where you are, about ten times a second when it has changed, and once a second when it hasn't: the server may have turned the last one down. */
   move(at: PlayerState) {
     const now = performance.now();
     const s = this.sent;
     if (now - this.sentAt < 95 || useLive.getState().status !== 'on') return;
-    if (s && Math.abs(s.x - at.x) + Math.abs(s.y - at.y) + Math.abs(s.z - at.z) + Math.abs(s.yaw - at.yaw) + Math.abs(s.speed - at.speed) < 0.01) return;
+    if (s && now - this.sentAt < 1000 && Math.abs(s.x - at.x) + Math.abs(s.y - at.y) + Math.abs(s.z - at.z) + Math.abs(s.yaw - at.yaw) + Math.abs(s.speed - at.speed) < 0.01) return;
     const round = (n: number) => Math.round(n * 1000) / 1000;
     this.sent = { x: at.x, y: at.y, z: at.z, yaw: at.yaw, speed: at.speed, grounded: at.grounded };
     this.sentAt = now;
