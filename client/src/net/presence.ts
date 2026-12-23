@@ -1,4 +1,4 @@
-import { doorZ, machineSpot, MACHINES, seatSpot, STOOL_HEIGHT, TABLES, type CharacterId, type PlayerState, type Spot } from '@commit-city/shared';
+import { doorZ, machineSpot, MACHINES, POKER_TABLES, pokerSpot, seatSpot, STOOL_HEIGHT, TABLES, wayTo, type CharacterId, type PlayerState, type Spot } from '@commit-city/shared';
 import { angleDelta, type PlayerStore } from '../state/players';
 import { onLive, useLive, type Seat } from '../state/live';
 
@@ -8,10 +8,10 @@ type Walk = { points: { x: number; z: number }[]; seat: Spot | null };
 
 const PACE = 3;
 const DOOR = { x: 0, z: doorZ - 0.6 };
-const AISLE = { x: 0, z: doorZ - 6.5 };
 
 export const spotOf = (seat: Seat): Spot =>
-  seat.kind === 'table' ? seatSpot(TABLES.find((t) => t.id === seat.table)!, seat.seat) : machineSpot(MACHINES[seat.machine]!);
+  seat.kind === 'poker' ? pokerSpot(POKER_TABLES.find((t) => t.id === seat.table)!, seat.seat)
+  : seat.kind === 'machine' ? machineSpot(MACHINES[seat.machine]!) : seatSpot(TABLES.find((t) => t.id === seat.table)!, seat.seat);
 /** A step back from a seat, where you stand after getting up. */
 export const behind = (s: Spot, far = 0.85) => ({ x: s.x - Math.sin(s.yaw) * far, z: s.z - Math.cos(s.yaw) * far });
 
@@ -24,7 +24,7 @@ export class Presence {
 
   constructor(private readonly store: PlayerStore) {
     useLive.subscribe((now, before) => {
-      if (now.people !== before.people || now.tables !== before.tables || now.machines !== before.machines || now.status !== before.status) this.stale = true;
+      if (now.people !== before.people || now.tables !== before.tables || now.poker !== before.poker || now.machines !== before.machines || now.status !== before.status) this.stale = true;
       if (now.status !== before.status && now.status !== 'on') this.settled = false;
     });
     onLive((m) => {
@@ -40,10 +40,11 @@ export class Presence {
 
   private sync() {
     this.stale = false;
-    const { me, people, tables, machines, status } = useLive.getState();
+    const { me, people, tables, poker, machines, status } = useLive.getState();
     const seated = new Map<string, Sitter>();
     if (status === 'on') {
       for (const t of TABLES) tables[t.id]?.seats.forEach((s, i) => s && seated.set(s.id, { ...s, spot: seatSpot(t, i) }));
+      for (const t of POKER_TABLES) poker[t.id]?.seats.forEach((s, i) => s && seated.set(s.id, { ...s, spot: pokerSpot(t, i) }));
       for (const m of Object.values(machines)) if (m.player) seated.set(m.player.id, { ...m.player, spot: machineSpot(MACHINES[m.id]!) });
     }
     if (me) seated.delete(me);
@@ -55,7 +56,7 @@ export class Presence {
       if (!this.store.entries.has(id)) {
         const late = s.bot && this.settled;
         this.store.join({ id, username: s.name, character: s.character, bot: s.bot }, late ? { ...DOOR, y: 0, yaw: Math.PI, speed: PACE, grounded: true } : state);
-        if (late) this.walks.set(id, { points: [AISLE, { x: s.spot.x * 0.6, z: AISLE.z - 1.5 }, behind(s.spot, 1)], seat: s.spot });
+        if (late) this.walks.set(id, { points: wayTo(s.spot), seat: s.spot });
       } else if (!this.walks.has(id)) this.store.receive(id, state);
     }
     for (const p of Object.values(people)) {
@@ -73,7 +74,7 @@ export class Presence {
       const entry = this.store.entries.get(id);
       // Computer players walk out. People who close the page are simply gone.
       if (entry?.profile.bot && status === 'on') {
-        if (this.walks.get(id)?.seat !== null) this.walks.set(id, { points: [behind(entry.state, 1), { x: entry.state.x * 0.6, z: AISLE.z - 1.5 }, AISLE, { x: 0, z: doorZ + 4 }], seat: null });
+        if (this.walks.get(id)?.seat !== null) this.walks.set(id, { points: [...wayTo(entry.state).reverse(), { x: 0, z: doorZ + 4 }], seat: null });
       } else {
         this.walks.delete(id);
         this.store.leave(id);
