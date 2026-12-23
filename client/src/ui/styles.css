@@ -260,12 +260,13 @@ details .lookup { padding-top: 8px; }
 .hint { position: absolute; left: 50%; bottom: 32px; translate: -50% 0; }
 .hint span { display: block; padding: 8px 15px 5px; background: var(--yellow); font-weight: 750; white-space: nowrap; }
 
-.map { position: absolute; right: 22px; bottom: 22px; width: 176px; height: 176px; filter: drop-shadow(0 0 0 #fff); }
+.map { position: absolute; right: 22px; bottom: 22px; width: 176px; height: 187px; filter: drop-shadow(0 0 0 #fff); }
 .map-land { fill: var(--paper); stroke: var(--ink); stroke-width: 4; }
 .map-road { fill: none; stroke: #b9b2d0; stroke-width: 7; }
 .map-sea { fill: #3a78e8; stroke: var(--ink); stroke-width: 2; }
 .map-building { fill: #e9b48a; stroke: var(--ink); stroke-width: 1.5; }
 .map-casino { fill: var(--red); stroke: var(--ink); stroke-width: 2.5; }
+.map-ship { fill: #fff6e8; stroke: var(--ink); stroke-width: 2.5; }
 .map-tree { fill: #1f8f63; }
 .map-me { fill: var(--yellow); stroke: var(--ink); stroke-width: 2.4; }
 
@@ -310,7 +311,7 @@ details .lookup { padding-top: 8px; }
 @media (max-width: 900px) {
   .stats { top: auto; bottom: 8px; }
   .hint { bottom: 50px; }
-  .map { width: 120px; height: 120px; }
+  .map { width: 120px; height: 128px; }
   .street-sign { font-size: 1.05rem; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -318,3 +319,27 @@ details .lookup { padding-top: 8px; }
 }
 .panel details { justify-self: center; text-align: center; }
 .panel summary { cursor: pointer; font-weight: 650; }
+
+.leaders-button { right: 158px; }
+.leaders h2 { margin: 0; font: 1.5rem/1.1 Chango, sans-serif; }
+.leaders .paper { display: grid; gap: 14px; align-content: start; }
+.leaders p { margin: 0; }
+.leaders { width: min(560px, calc(100% - 48px)); }
+.settings .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs label { position: relative; cursor: pointer; }
+.tabs input { position: absolute; opacity: 0; }
+.tabs span { display: block; padding: 7px 12px 5px; border: 2px solid var(--ink); font-weight: 700; }
+.tabs input:checked + span { background: var(--yellow); }
+.tabs input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+.boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 18px; }
+.boards h3 { margin: 0 0 6px; font-size: 1rem; }
+.boards ol { margin: 0; padding: 0; list-style: none; }
+.boards li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto; gap: 6px; padding: 4px 6px 2px; font-variant-numeric: tabular-nums; }
+.boards li:nth-child(odd) { background: rgb(13 10 31 / 0.07); }
+.boards li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boards li.me { background: var(--yellow); }
+.prizes { margin: 8px auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.prizes th, .prizes td { padding: 2px 12px; text-align: right; }
+@media (max-width: 720px) {
+  .leaders-button { top: 68px; right: 26px; }
+}
