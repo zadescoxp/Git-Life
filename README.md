@@ -4,7 +4,9 @@ A live casino in the browser, on a square inspired by Monte Carlo, at Christmas,
 
 Chips are only a score inside the game. They cost nothing, can't be bought, and can't be turned into money.
 
-What works now: walk round the square, look at the cars, go into The Grand Commit, and play Texas Hold'em, blackjack and slot machines live with other people and with bots. Sign in with GitHub and your commits become chips that are saved. Without signing in you play with 500 practice chips, which are not kept. Arcade games and leaderboards come next.
+What works now: walk round the square, look at the cars, go into The Grand Commit, and play Texas Hold'em, blackjack and slot machines live with other people and with bots. Sign in with GitHub and your commits become chips that are saved. Without signing in you play with 500 practice chips, which are not kept.
+
+Besides the tables there are six arcade cabinets with three games, leaderboards for signed-in players, and a second casino on The Merry Merge, a cruise ship moored behind The Grand Commit. A ticket for the ship is 500 chips.
 
 ## Run it
 
@@ -74,9 +76,12 @@ npm run build && npm start
 | R | Fall over, and get up again |
 | T | Day or night |
 | Scroll | Zoom. Sitting down, scroll back to see yourself |
+| B | Leaderboard |
 | O | Settings, including who you play as |
 
 At a blackjack table: Enter bets, H hits, J stands, K doubles, L splits.
+
+At an arcade cabinet: Enter pays for a go, A and D (or the arrows) move, Space drops.
 
 At a poker table: H folds, J checks or calls, K bets or raises by the amount on the slider.
 
@@ -103,12 +108,15 @@ The server shuffles, deals, spins and pays. The browser only sends wishes ("sit 
 | Double | Any first two cards |
 | Split | Up to four hands; split aces get one card each |
 | Tables | Comet 10 to 100, Eclipse 50 to 500, Nova 100 to 1,000 |
+| On the ship | Halley 50 to 1,000, Solstice 250 to 5,000 |
 
 | Texas Hold'em | |
 |---|---|
 | Orion | Practice chips. Blinds 5 and 10, buy in with 200 to 1,000 |
 | Vega | Saved chips. Blinds 5 and 10, buy in with 200 to 1,000 |
 | Lyra | Saved chips. Blinds 25 and 50, buy in with 1,000 to 5,000 |
+| Mira, on the ship | Practice chips. Blinds 5 and 10, buy in with 200 to 2,000 |
+| Altair, on the ship | Saved chips. Blinds 50 and 100, buy in with 2,000 to 10,000 |
 | Betting | No limit, in steps of 5. A raise is at least as big as the last one |
 | All in | You can only win from each player as much as you put in; the rest goes to a side pot |
 | Time | 22 seconds a turn, then you check or fold. After two in a row you lose your seat |
@@ -117,9 +125,27 @@ The server shuffles, deals, spins and pays. The browser only sends wishes ("sit 
 
 Practice chips are free, so they never share a poker table with saved ones. Otherwise anyone could lose free chips to a friend on purpose. People with several real GitHub accounts could still do that between them.
 
+| Arcade | |
+|---|---|
+| Gift Stack | Drop each gift on the one below. What hangs over the edge is cut off |
+| Meteor Run | Dodge the rocks and catch the gifts, with three lives |
+| Claw Cargo | Grab toys off two moving belts in 45 seconds. Coal costs points |
+| Price | 10 chips a go. A good score wins 5 to 80 |
+| Most a day | 500 chips in prizes for each player, counted from 00:00 UTC. Scores count after that too |
+
+The browser never sends an arcade score. It sends which keys you pressed and when, and the server plays the same game again from those keys to get the score. It refuses keys that arrive faster than the clock allows, and ends a game that falls more than 10 seconds behind. It can't tell whether a person or a program pressed the keys, which is one reason for the daily limit.
+
+| The ship | |
+|---|---|
+| Ticket | 500 chips, paid at the gate on the Sea Terrace behind the casino |
+| How long | Until you go ashore, or 12 hours. Losing the connection, reloading or a server restart doesn't cost you the ticket |
+| Without one | The server refuses every position past the gate, so nobody can sit there either |
+
+The leaderboards show most chips, most won this week, and the best arcade scores of the week and of all time. Only signed-in players are on them, under their GitHub username. Weeks start on Monday at 00:00 UTC. Gifts from the house and tickets don't count as winnings or losses.
+
 The slot machines give back 95.65% of what is bet, on average over a very long time.
 
-Bots sit down with 500 to 1,000 chips each, play by the same rules through the same code as everyone else, and leave when they run low. They are marked "(bot)", and there is always room left for people.
+Bots sit down with 500 to 1,000 chips each, or up to twice what it takes to sit down at the dearest tables, play by the same rules through the same code as everyone else, and leave when they run low. They are marked "(bot)", and there is always room left for people.
 
 ## How commits turn into chips
 
@@ -140,10 +166,11 @@ The server remembers each answer for 6 hours, in memory, and limits how often on
 |---|---|
 | `shared/src/casino.ts` | Every house rule, bet, payout and timer |
 | `shared/src/poker.ts` | Which poker hand beats which |
+| `shared/src/arcade.ts` | The three arcade games, played by the browser and again by the server |
 | `shared/src/economy.ts` | How commits turn into chips |
 | `shared/src/place.ts` | Where the walls, tables, seats and machines are, for client and server alike |
 | `shared/src/protocol.ts` | Every message between browser and server |
-| `server/src/casino/` | The live room: ledger, shoe, blackjack, poker, slots and bots |
+| `server/src/casino/` | The live room: ledger, shoe, blackjack, poker, slots, arcade and bots |
 | `server/src/setup.ts` | `npm run setup`, which connects the game to GitHub |
 | `server/src/signin.ts` | Signing in with GitHub, and the session cookie |
 | `server/src/accounts.ts` | Saved players, their chips and the ledger on disk |
@@ -151,8 +178,9 @@ The server remembers each answer for 6 hours, in memory, and limits how often on
 | `server/src/github.ts` | Asks GitHub for contribution history |
 | `server/src/demo/` | The made-up GitHub behind `npm run demo` and the tests |
 | `client/src/net/` | The connection, and putting everyone else into the scene |
+| `client/src/arcade/` | Drawing the arcade games, and following other people's |
 | `client/src/casino/` | The printed sheet: cards, felts, reels and signs |
-| `client/src/world/` | The casino, cars, hotel, café and square, all built in code |
+| `client/src/world/` | The casino, cruise ship, cars, hotel, café and square, all built in code |
 | `client/src/sim/` | Input, physics, ragdolls, animation and cloth. No rendering |
 | `client/src/characters/` | The six playable visitors |
 | `client/src/render/` | Scene, camera, tables, weather and effects |
