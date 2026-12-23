@@ -1,4 +1,4 @@
-import { doorZ, machineSpot, MACHINES, POKER_TABLES, pokerSpot, seatSpot, STOOL_HEIGHT, TABLES, wayTo, type CharacterId, type PlayerState, type Spot } from '@commit-city/shared';
+import { CABINETS, doorOf, machineSpot, MACHINES, POKER_TABLES, pokerSpot, seatSpot, STOOL_HEIGHT, TABLES, wayTo, type CharacterId, type PlayerState, type Spot } from '@commit-city/shared';
 import { angleDelta, type PlayerStore } from '../state/players';
 import { onLive, useLive, type Seat } from '../state/live';
 
@@ -7,11 +7,11 @@ type Sitter = { id: string; name: string; character: CharacterId; bot: boolean; 
 type Walk = { points: { x: number; z: number }[]; seat: Spot | null };
 
 const PACE = 3;
-const DOOR = { x: 0, z: doorZ - 0.6 };
 
 export const spotOf = (seat: Seat): Spot =>
   seat.kind === 'poker' ? pokerSpot(POKER_TABLES.find((t) => t.id === seat.table)!, seat.seat)
-  : seat.kind === 'machine' ? machineSpot(MACHINES[seat.machine]!) : seatSpot(TABLES.find((t) => t.id === seat.table)!, seat.seat);
+  : seat.kind === 'machine' ? machineSpot(MACHINES[seat.machine]!)
+  : seat.kind === 'arcade' ? machineSpot(CABINETS[seat.cabinet]!) : seatSpot(TABLES.find((t) => t.id === seat.table)!, seat.seat);
 /** A step back from a seat, where you stand after getting up. */
 export const behind = (s: Spot, far = 0.85) => ({ x: s.x - Math.sin(s.yaw) * far, z: s.z - Math.cos(s.yaw) * far });
 
@@ -24,7 +24,7 @@ export class Presence {
 
   constructor(private readonly store: PlayerStore) {
     useLive.subscribe((now, before) => {
-      if (now.people !== before.people || now.tables !== before.tables || now.poker !== before.poker || now.machines !== before.machines || now.status !== before.status) this.stale = true;
+      if (now.people !== before.people || now.tables !== before.tables || now.poker !== before.poker || now.machines !== before.machines || now.cabinets !== before.cabinets || now.status !== before.status) this.stale = true;
       if (now.status !== before.status && now.status !== 'on') this.settled = false;
     });
     onLive((m) => {
@@ -40,12 +40,13 @@ export class Presence {
 
   private sync() {
     this.stale = false;
-    const { me, people, tables, poker, machines, status } = useLive.getState();
+    const { me, people, tables, poker, machines, cabinets, status } = useLive.getState();
     const seated = new Map<string, Sitter>();
     if (status === 'on') {
       for (const t of TABLES) tables[t.id]?.seats.forEach((s, i) => s && seated.set(s.id, { ...s, spot: seatSpot(t, i) }));
       for (const t of POKER_TABLES) poker[t.id]?.seats.forEach((s, i) => s && seated.set(s.id, { ...s, spot: pokerSpot(t, i) }));
       for (const m of Object.values(machines)) if (m.player) seated.set(m.player.id, { ...m.player, spot: machineSpot(MACHINES[m.id]!) });
+      for (const c of Object.values(cabinets)) if (c.player) seated.set(c.player.id, { ...c.player, spot: machineSpot(CABINETS[c.id]!) });
     }
     if (me) seated.delete(me);
     const present = new Set<string>();
@@ -55,7 +56,7 @@ export class Presence {
       const state: PlayerState = { ...s.spot, y: 0, speed: 0, grounded: true, seat: STOOL_HEIGHT };
       if (!this.store.entries.has(id)) {
         const late = s.bot && this.settled;
-        this.store.join({ id, username: s.name, character: s.character, bot: s.bot }, late ? { ...DOOR, y: 0, yaw: Math.PI, speed: PACE, grounded: true } : state);
+        this.store.join({ id, username: s.name, character: s.character, bot: s.bot }, late ? { ...doorOf(s.spot).inside, y: 0, yaw: Math.PI, speed: PACE, grounded: true } : state);
         if (late) this.walks.set(id, { points: wayTo(s.spot), seat: s.spot });
       } else if (!this.walks.has(id)) this.store.receive(id, state);
     }
@@ -74,7 +75,7 @@ export class Presence {
       const entry = this.store.entries.get(id);
       // Computer players walk out. People who close the page are simply gone.
       if (entry?.profile.bot && status === 'on') {
-        if (this.walks.get(id)?.seat !== null) this.walks.set(id, { points: [...wayTo(entry.state).reverse(), { x: 0, z: doorZ + 4 }], seat: null });
+        if (this.walks.get(id)?.seat !== null) this.walks.set(id, { points: [...wayTo(entry.state).reverse(), doorOf(entry.state).outside], seat: null });
       } else {
         this.walks.delete(id);
         this.store.leave(id);
