@@ -1,9 +1,10 @@
-import type { HandResult, PublicMachine, PublicPerson, PublicTable, Refusal, ServerMessage, SlotSymbol } from '@commit-city/shared';
+import type { Card, HandResult, PublicMachine, PublicPerson, PublicPoker, PublicTable, Refusal, ServerMessage, SlotSymbol } from '@commit-city/shared';
 import { create } from 'zustand';
 
 export type Status = 'off' | 'connecting' | 'on' | 'lost' | 'full' | 'elsewhere';
 export type LiveTable = PublicTable & { /** When it arrived, for counting down. */ at: number };
-export type Seat = { kind: 'table'; table: string; seat: number } | { kind: 'machine'; machine: number };
+export type LivePoker = PublicPoker & { at: number };
+export type Seat = { kind: 'table' | 'poker'; table: string; seat: number } | { kind: 'machine'; machine: number };
 export type Spin = { machine: number; id: string; bet: number; stops: number[]; line: SlotSymbol[]; paid: number; at: number };
 
 type LiveState = {
@@ -14,6 +15,9 @@ type LiveState = {
   saved: boolean;
   chips: number;
   tables: Record<string, LiveTable>;
+  poker: Record<string, LivePoker>;
+  /** My own two cards, which only this browser has been told. */
+  hole: { table: string; hand: number; cards: Card[] } | null;
   machines: Record<number, PublicMachine>;
   /** Everyone walking about, by the server's id. */
   people: Record<string, PublicPerson>;
@@ -27,7 +31,7 @@ type LiveState = {
 };
 
 export const useLive = create<LiveState>(() => ({
-  status: 'off', me: null, name: '', saved: false, chips: 0, tables: {}, machines: {}, people: {}, seat: null, spin: null, notice: null, offer: null,
+  status: 'off', me: null, name: '', saved: false, chips: 0, tables: {}, poker: {}, hole: null, machines: {}, people: {}, seat: null, spin: null, notice: null, offer: null,
 }));
 
 export const SORRY: Record<Refusal, string> = {
@@ -43,6 +47,9 @@ export const SORRY: Record<Refusal, string> = {
   full: 'The casino is full. Try again in a few minutes.',
   stillHaveChips: 'You still have chips to play with.',
   rescueLater: 'The house helps once a day. New commits add chips too.',
+  signInFirst: 'This table plays for saved chips. Sign in with GitHub, or try the Orion table.',
+  practiceOnly: 'Orion is for practice chips. Yours are saved, so play at Vega or Lyra.',
+  badBuyIn: "This table doesn't take that amount.",
   notSaving: "Chips can't be saved right now, so bets are paused. Try again soon.",
 };
 
@@ -59,11 +66,15 @@ export function onLive(listener: Listener): () => void {
 let notices = 0;
 export const notify = (text: string) => useLive.setState({ notice: { text, no: (notices += 1) } });
 
-function seatOf(me: string | null, tables: LiveState['tables'], machines: LiveState['machines']): Seat | null {
+function seatOf(me: string | null, tables: LiveState['tables'], poker: LiveState['poker'], machines: LiveState['machines']): Seat | null {
   if (!me) return null;
   for (const t of Object.values(tables)) {
     const seat = t.seats.findIndex((s) => s?.id === me);
     if (seat >= 0) return { kind: 'table', table: t.id, seat };
+  }
+  for (const t of Object.values(poker)) {
+    const seat = t.seats.findIndex((s) => s?.id === me);
+    if (seat >= 0) return { kind: 'poker', table: t.id, seat };
   }
   for (const m of Object.values(machines)) if (m.player?.id === me) return { kind: 'machine', machine: m.id };
   return null;
@@ -75,7 +86,7 @@ export function receive(message: ServerMessage) {
   const s = useLive.getState();
   const at = performance.now();
   const placed = (next: Partial<LiveState>) => {
-    const seat = seatOf(next.me ?? s.me, next.tables ?? s.tables, next.machines ?? s.machines);
+    const seat = seatOf(next.me ?? s.me, next.tables ?? s.tables, next.poker ?? s.poker, next.machines ?? s.machines);
     useLive.setState({ ...next, ...(same(seat, s.seat) ? {} : { seat, spin: null, offer: null }) });
   };
   switch (message.t) {
@@ -84,6 +95,8 @@ export function receive(message: ServerMessage) {
         status: 'on', me: message.id, name: message.name, saved: message.saved, chips: message.chips,
         people: Object.fromEntries(message.people.map((p) => [p.id, p])),
         tables: Object.fromEntries(message.tables.map((t) => [t.id, { ...t, at }])),
+        poker: Object.fromEntries(message.poker.map((t) => [t.id, { ...t, at }])),
+        hole: null,
         machines: Object.fromEntries(message.machines.map((m) => [m.id, m])),
       });
       break;
@@ -97,6 +110,12 @@ export function receive(message: ServerMessage) {
     }
     case 'table':
       placed({ tables: { ...s.tables, [message.table.id]: { ...message.table, at } } });
+      break;
+    case 'poker':
+      placed({ poker: { ...s.poker, [message.table.id]: { ...message.table, at } } });
+      break;
+    case 'hole':
+      useLive.setState({ hole: { table: message.table, hand: message.hand, cards: message.cards } });
       break;
     case 'machine':
       placed({ machines: { ...s.machines, [message.machine.id]: message.machine } });
@@ -123,4 +142,12 @@ export function receive(message: ServerMessage) {
       break;
   }
   for (const listener of listeners) listener(message);
+}
+
+/** The cards I may see in a seat: my own, or whatever has been turned over. */
+export function cardsIn(table: PublicPoker, seat: number): (Card | null)[] {
+  const { me, hole } = useLive.getState();
+  const s = table.seats[seat];
+  if (!s) return [];
+  return s.id === me && hole && hole.table === table.id && hole.hand === table.hand && s.cards.length > 0 ? hole.cards : s.cards;
 }
