@@ -41,7 +41,7 @@ export class Person {
     const rig = rigFor(character);
     this.pose = new Pose(rig);
     this.cloth = new Cloth(rig);
-    this.motion = { phase: seed * 1.7, go: 0, air: 0, rise: 0, lean: 0, bank: 0, squash: 0, throwing: -1, carrying: 0, slapping: -1, posing: 0, clock: seed * 3.1 };
+    this.motion = { phase: seed * 1.7, go: 0, air: 0, rise: 0, lean: 0, bank: 0, squash: 0, throwing: -1, carrying: 0, slapping: -1, posing: 0, sitting: 0, seat: 0, clock: seed * 3.1 };
   }
 
   /** Keep the current shape, so getting up starts from how they fell. */
@@ -103,6 +103,9 @@ export class Person {
     m.phase += (state.speed / (1.2 + m.go * 1.95)) * Math.PI * dt;
     this.steps += Math.floor(m.phase / Math.PI) - before;
     m.carrying += ((o.carrying ? 1 : 0) - m.carrying) * ease(12);
+    // Nobody slides on to a stool from a standstill half a room away.
+    if (state.seat !== undefined) m.seat = state.seat;
+    m.sitting = jumped ? (state.seat === undefined ? 0 : 1) : m.sitting + ((state.seat === undefined ? 0 : 1) - m.sitting) * ease(7);
     m.posing += ((o.posing ? 1 : 0) - m.posing) * ease(5);
     if (m.throwing >= 0) m.throwing = m.throwing > 0.5 ? -1 : m.throwing + dt;
     if (m.slapping >= 0) m.slapping = m.slapping > 0.45 ? -1 : m.slapping + dt;
