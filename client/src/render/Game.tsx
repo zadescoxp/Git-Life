@@ -1,88 +1,136 @@
-import { streetAt, HOME_NAMES, plotToWorld, SKYSCRAPER_EXTRA_FLOORS, worldToPlot, type PlayerState, type Plot } from '@commit-city/shared';
+import { insideCasino, MACHINES, placeName, TABLE, TABLES, STOOL_HEIGHT, type PlayerState } from '@commit-city/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
-import { MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { REEL } from '../casino/reels';
 import { cityUniforms } from '../gfx/uniforms';
-import type { PresenceSource } from '../mock/townsfolk';
-import type { Resident } from '../mock/residents';
-import { input } from '../sim/input';
+import type { Passersby } from '../mock/passersby';
+import { connection } from '../net/connection';
+import { behind, spotOf, type Presence } from '../net/presence';
+import { doors } from '../sim/doors';
+import { input, type Intent } from '../sim/input';
 import type { CityPhysics } from '../sim/physics';
+import { useLive, type Seat } from '../state/live';
 import { angleDelta, LOCAL_ID, players } from '../state/players';
-import { usePreview } from '../state/preview';
 import { stickers } from '../state/stickers';
-import { useUi, type NearbyHome } from '../state/ui';
+import { useUi } from '../state/ui';
 import { FRAME } from './order';
-import { DOORSTEP, plotShot } from './shots';
 
-/** On Mainline Avenue with the tree behind you, facing the camera until you set off. */
-export const SPAWN: PlayerState = { x: 0.6, y: 0, z: 36, yaw: 0.25, speed: 0, grounded: true };
+const STILL: Intent = { forward: 0, strafe: 0, run: false, jump: false };
+const SIT_REACH = 1.7;
 
 /** Steps the world, then places the camera. Nothing here draws. */
-type GameProps = { physics: CityPhysics; presence: PresenceSource; residents: readonly Resident[]; plot: Plot };
-
-export function Game({ physics, presence, residents, plot }: GameProps) {
+export function Game({ physics, passersby, presence }: { physics: CityPhysics; passersby: Passersby; presence: Presence }) {
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => input.attach(canvas), [canvas]);
-  const place = useRef(0);
+  const slow = useRef(0);
 
-  // Looking someone up moves them to their own pavement. Going back returns them to the square.
-  useEffect(() => usePreview.subscribe((now, before) => {
-    const [found, was] = [now.lookup.phase === 'found', before.lookup.phase === 'found'];
-    if (found === was || useUi.getState().started) return;
-    const at = found ? { ...plotToWorld(plot, DOORSTEP.x, DOORSTEP.z), yaw: plot.yaw } : SPAWN;
-    physics.teleport(at.x, at.z, at.yaw);
-    input.look.yaw = found ? plot.yaw : Math.PI;
-  }), [physics, plot]);
+  // Leaving the start screen is when you arrive, as far as everyone else can tell.
+  useEffect(() => {
+    const go = () => useUi.getState().started && connection.open(useUi.getState().character);
+    go();
+    return useUi.subscribe((now, before) => {
+      if (now.started !== before.started) go();
+      if (now.character !== before.character) connection.wear(now.character);
+    });
+  }, []);
+  // The server decides who sits where. Getting up puts you a step behind the stool.
+  useEffect(() => useLive.subscribe(({ seat }, before) => {
+    if (seat === before.seat) return;
+    if (seat) physics.settle();
+    const spot = spotOf((seat ?? before.seat)!);
+    const at = seat ? spot : behind(spot);
+    physics.teleport(at.x, at.z, spot.yaw);
+    input.look.yaw = spot.yaw;
+  }), [physics]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     cityUniforms.uTime.value += dt;
-    const mine = players.entries.get(LOCAL_ID)!;
-    mine.profile.character = useUi.getState().character;
-    players.set(LOCAL_ID, physics.update(dt, input.read(), input.look.yaw));
+    const { character, started } = useUi.getState();
+    players.entries.get(LOCAL_ID)!.profile.character = character;
+    const { seat, offer } = useLive.getState();
+    const intent = input.read();
+    if (seat) {
+      if (intent.grab) connection.send({ t: 'leave' });
+      physics.update(dt, STILL, input.look.yaw);
+      players.set(LOCAL_ID, { ...spotOf(seat), y: 0, speed: 0, grounded: true, seat: STOOL_HEIGHT });
+    } else {
+      if (intent.grab && offer && !physics.held && !physics.flopped) {
+        intent.grab = false;
+        connection.send(offer.seat.kind === 'table' ? { t: 'sit', table: offer.seat.table, seat: offer.seat.seat } : { t: 'machine', machine: offer.seat.machine });
+      }
+      const me = physics.update(dt, intent, input.look.yaw);
+      players.set(LOCAL_ID, me);
+      if (started) connection.move(me);
+    }
+    passersby.update(dt);
     presence.update(dt);
     players.ease(dt, LOCAL_ID);
+    doors.update(dt);
 
-    place.current -= dt;
-    if (place.current <= 0) {
-      place.current = 0.25;
+    slow.current -= dt;
+    if (slow.current <= 0) {
+      slow.current = 0.2;
       const me = players.entries.get(LOCAL_ID)!.state;
-      useUi.getState().setPlace(streetAt(me.x, me.z), nearbyHome(residents, me.x, me.z));
-      useUi.getState().setHands(physics.hint(), stickers.next);
+      useUi.getState().setPlace(placeName(me.x, me.z));
+      const next = seat || physics.flopped ? null : nearestSeat(me);
+      if (next?.label !== useLive.getState().offer?.label) useLive.setState({ offer: next });
+      useUi.getState().setHands(seat ? null : next && !physics.held ? next.label : physics.hint(), stickers.next);
     }
   }, FRAME.simulate);
 
-  useCityCamera(physics, plot);
+  useTheCamera(physics);
   return null;
 }
 
-function nearbyHome(residents: readonly Resident[], x: number, z: number): NearbyHome {
-  for (const r of residents) {
-    if (Math.abs(r.plot.x - x) > 14 || Math.abs(r.plot.z - z) > 14) continue;
-    const p = worldToPlot(r.plot, x, z);
-    if (Math.abs(p.x) > r.plot.width / 2 || Math.abs(p.z) > r.plot.depth / 2 + 2.2) continue;
-    const address = r.plot.address;
-    if (r.isMe) {
-      const { lookup } = usePreview.getState();
-      const detail = lookup.phase === 'found' ? `Previewing as ${lookup.preview.username}` : 'Every skyscraper started like this.';
-      return { address, title: 'Your mud hut', detail };
-    }
-    if (!r.tier) return { address, title: 'Empty plot', detail: 'Plots go on sale in Phase 3.' };
-    const floors = r.tier === 'skyscraper' ? `, ${r.floors + SKYSCRAPER_EXTRA_FLOORS} floors` : '';
-    return { address, title: `${HOME_NAMES[r.tier]}${floors}`, detail: `Home of ${r.owner}` };
+/** The closest free seat you could take from here. */
+function nearestSeat(me: PlayerState): { seat: Seat; label: string } | null {
+  if (!insideCasino(me.x, me.z)) return null;
+  const { tables, machines, status } = useLive.getState();
+  if (status !== 'on') return null;
+  let best: { seat: Seat; label: string } | null = null;
+  let reach = SIT_REACH;
+  const consider = (seat: Seat, label: string) => {
+    const at = spotOf(seat);
+    const d = Math.hypot(at.x - me.x, at.z - me.z);
+    if (d < reach) [best, reach] = [{ seat, label }, d];
+  };
+  for (const t of TABLES) tables[t.id]?.seats.forEach((s, i) => !s && consider({ kind: 'table', table: t.id, seat: i }, `Sit at ${t.name}, blackjack ${t.min} to ${t.max}`));
+  for (const m of MACHINES) if (machines[m.id] && !machines[m.id]!.player) consider({ kind: 'machine', machine: m.id }, `Play slot machine ${m.id + 1}`);
+  return best;
+}
+
+const smoothed = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+
+/** Where the camera goes for somebody sitting down. Close in it is what they see; pulled back, it shows them too. */
+function seatedView(seat: Seat, wide: boolean, position: Vector3, target: Vector3) {
+  const at = spotOf(seat);
+  const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
+  const { yaw, pitch, back } = input.glance;
+  if (seat.kind === 'table') {
+    const away = 0.1 + back * 2.6 + (wide ? 0 : 0.6);
+    position.set(at.x - fx * away, 2.12 + back * 0.6, at.z - fz * away);
+    const table = TABLES.find((t) => t.id === seat.table)!;
+    target.set(at.x + (table.x - at.x) * 0.68, TABLE.height, at.z + (table.z - at.z) * 0.68);
+  } else {
+    const away = 0.34 + back * 2.1 + (wide ? 0 : 0.6);
+    position.set(at.x - fx * away, 1.6 + back * 0.6, at.z - fz * away);
+    // Aimed low, so the reels sit above the panel.
+    target.set(at.x + fx * 0.9, REEL.y - 0.24, at.z + fz * 0.9);
   }
-  return null;
+  const look = target.sub(position);
+  const flat = Math.hypot(look.x, look.z);
+  const [a, b] = [Math.atan2(look.x, look.z) + yaw, Math.atan2(look.y, flat) - pitch];
+  target.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).add(position);
 }
 
-function useCityCamera(physics: CityPhysics, plot: Plot) {
+function useTheCamera(physics: CityPhysics) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const rig = useMemo(() => ({
-    focus: new Vector3(), ready: false, last: new Vector3(0.6, 3, 47), lastTurn: new Quaternion(), reach: 3.9, fov: 46, side: -0.95, yaw: Math.PI, pitch: 0.16, dir: new Vector3(), at: new Vector3(),
-  }), []);
-  // A move between two views. The camera leaves from wherever it was, even halfway through the last move.
-  const flight = useMemo(() => ({
-    view: 'square', t: 1, seconds: 1, lift: 0, from: new Vector3(), turn: new Quaternion(), shot: null as ReturnType<typeof plotShot> | null,
-    look: new Matrix4(), aim: new Quaternion(),
+    focus: new Vector3(), ready: false, reach: 3.9, fov: 46, side: -0.95, yaw: Math.PI, pitch: 0.16, dir: new Vector3(), at: new Vector3(), target: new Vector3(),
+    // A move between two views. The camera leaves from wherever it was, even halfway through the last move.
+    view: 'walking', t: 1, from: new Vector3(), turn: new Quaternion(), aim: new Quaternion(), last: new Vector3(), lastTurn: new Quaternion(),
   }), []);
 
   useFrame((_, rawDt) => {
@@ -90,15 +138,15 @@ function useCityCamera(physics: CityPhysics, plot: Plot) {
     const me = players.entries.get(LOCAL_ID)!.state;
     const look = input.look;
     const started = useUi.getState().started;
+    const { seat } = useLive.getState();
     const now = performance.now() / 1000;
 
     // Drift back behind the player once they've been walking for a while without steering the view.
     if (started && me.speed > 1 && now - input.lastLook > 1.6) {
-      const behind = angleDelta(look.yaw, me.yaw);
-      if (Math.abs(behind) < 2.2) look.yaw += behind * (1 - Math.exp(-0.9 * dt));
+      const off = angleDelta(look.yaw, me.yaw);
+      if (Math.abs(off) < 2.2) look.yaw += off * smoothed(0.9, dt);
     }
-
-    const quick = 1 - Math.exp(-22 * dt);
+    const quick = smoothed(22, dt);
     rig.yaw += angleDelta(rig.yaw, look.yaw) * quick;
     rig.pitch += (look.pitch - rig.pitch) * quick;
 
@@ -108,58 +156,54 @@ function useCityCamera(physics: CityPhysics, plot: Plot) {
       rig.ready = true;
     }
     // Follow tightly along the ground, but let steps and jumps through more softly.
-    const k = 1 - Math.exp(-20 * dt);
+    const k = smoothed(20, dt);
     rig.focus.x += (me.x - rig.focus.x) * k;
     rig.focus.z += (me.z - rig.focus.z) * k;
-    rig.focus.y += (targetY - rig.focus.y) * (1 - Math.exp(-9 * dt));
+    rig.focus.y += (targetY - rig.focus.y) * smoothed(9, dt);
     if (rig.focus.distanceToSquared(rig.at.set(me.x, targetY, me.z)) > 36) rig.focus.set(me.x, targetY, me.z);
 
     const cp = Math.cos(rig.pitch);
     rig.dir.set(-Math.sin(rig.yaw) * cp, Math.sin(rig.pitch), -Math.cos(rig.yaw) * cp);
-    // On the start screen the camera comes in close, to show off whoever you picked.
-    const clear = physics.clearDistance(rig.focus, rig.dir, started ? look.distance : 3.9);
+    // On the start screen the camera comes in close, to show off whoever you picked. Indoors it stays closer too.
+    const wanted = started ? Math.min(look.distance, insideCasino(me.x, me.z) ? 4.8 : 12) : 3.9;
+    const clear = physics.clearDistance(rig.focus, rig.dir, wanted);
     // Pull in at once so a wall never cuts across the view; ease back out.
-    rig.reach = clear < rig.reach ? clear : rig.reach + (clear - rig.reach) * (1 - Math.exp(-4 * dt));
+    rig.reach = clear < rig.reach ? clear : rig.reach + (clear - rig.reach) * smoothed(4, dt);
     camera.position.copy(rig.focus).addScaledVector(rig.dir, rig.reach);
     camera.position.y = Math.max(camera.position.y, 0.3);
 
     // Slightly over the shoulder, so the player doesn't cover what they're walking towards.
     // On the start screen it moves right over, so the title has the left half to itself.
-    rig.side += ((started ? 0.38 : wide(camera.aspect) ? -0.95 : 0) - rig.side) * (1 - Math.exp(-4 * dt));
+    const wide = camera.aspect > 1.15;
+    rig.side += ((started ? 0.38 : wide ? -0.95 : 0) - rig.side) * smoothed(4, dt);
     const shoulder = rig.side * Math.min(1, rig.reach / 4);
     camera.position.x += -Math.cos(rig.yaw) * shoulder;
     camera.position.z += Math.sin(rig.yaw) * shoulder;
-    camera.lookAt(rig.focus.x - Math.cos(rig.yaw) * shoulder, rig.focus.y + (started ? 0.25 : -0.28), rig.focus.z + Math.sin(rig.yaw) * shoulder);
+    camera.lookAt(rig.focus.x - Math.cos(rig.yaw) * shoulder, rig.focus.y + (started ? 0.25 : 0.1), rig.focus.z + Math.sin(rig.yaw) * shoulder);
+    if (seat) {
+      seatedView(seat, wide, camera.position, rig.target);
+      camera.lookAt(rig.target);
+    }
 
-    const fov = (started ? 55 : 46) + MathUtils.smoothstep(me.speed, 3.6, 7.4) * 6;
-    rig.fov += (fov - rig.fov) * (1 - Math.exp(-5 * dt));
+    const fov = seat ? 54 : (started ? 55 : 46) + MathUtils.smoothstep(me.speed, 3.6, 7.4) * 6;
+    rig.fov += (fov - rig.fov) * smoothed(5, dt);
     if (Math.abs(camera.fov - rig.fov) > 0.01) {
       camera.fov = rig.fov;
       camera.updateProjectionMatrix();
     }
 
-    const { lookup, view: home } = usePreview.getState();
-    const view = started ? 'playing' : lookup.phase === 'found' ? `plot-${home}-${lookup.preview.towerFloors}` : 'square';
-    if (view !== flight.view) {
-      flight.view = view;
-      flight.shot = !started && lookup.phase === 'found' ? plotShot(plot, home === 'tower' ? lookup.preview.towerFloors : null, wide(camera.aspect), physics) : null;
-      flight.from.copy(rig.last);
-      flight.turn.copy(rig.lastTurn);
-      const far = flight.from.distanceTo(flight.shot?.position ?? camera.position);
-      flight.lift = far > 60 ? Math.min(36, far * 0.28) : 0;
-      flight.seconds = far > 60 ? 2.2 : 1.1;
-      flight.t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
+    const view = seat ? `${seat.kind}` : 'walking';
+    if (view !== rig.view) {
+      rig.view = view;
+      rig.from.copy(rig.last);
+      rig.turn.copy(rig.lastTurn);
+      rig.t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
     }
-    if (flight.shot) {
-      camera.position.copy(flight.shot.position);
-      camera.quaternion.setFromRotationMatrix(flight.look.lookAt(flight.shot.position, flight.shot.target, camera.up));
-    }
-    if (flight.t < 1) {
-      flight.t = Math.min(1, flight.t + dt / flight.seconds);
-      const e = MathUtils.smootherstep(flight.t, 0, 1);
-      camera.position.lerpVectors(flight.from, camera.position, e);
-      camera.position.y += Math.sin(Math.PI * e) * flight.lift;
-      camera.quaternion.copy(flight.aim.copy(flight.turn).slerp(camera.quaternion, e));
+    if (rig.t < 1) {
+      rig.t = Math.min(1, rig.t + dt / 0.9);
+      const e = MathUtils.smootherstep(rig.t, 0, 1);
+      camera.position.lerpVectors(rig.from, camera.position, e);
+      camera.quaternion.copy(rig.aim.copy(rig.turn).slerp(camera.quaternion, e));
     }
     rig.last.copy(camera.position);
     rig.lastTurn.copy(camera.quaternion);
@@ -172,5 +216,3 @@ function useCityCamera(physics: CityPhysics, plot: Plot) {
     };
   }, FRAME.camera);
 }
-
-const wide = (aspect: number) => aspect > 1.15;
