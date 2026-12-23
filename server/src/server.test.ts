@@ -135,6 +135,16 @@ describe('the server', () => {
   });
 });
 
+describe('the boards', () => {
+  it('can be read by anyone', async () => {
+    const app = await createApp({ source: github(), accounts: await memory() });
+    const answer = await app.inject('/api/leaders');
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json()).toMatchObject({ chips: [], won: [], arcade: { tower: { week: [], ever: [] } } });
+    await app.close();
+  });
+});
+
 describe('live connection', () => {
   it('lets a browser in over a real socket and hangs up on nonsense', async () => {
     const app = await createApp({ source: { history: () => Promise.reject(new LookupError('notFound', 'x')) }, accounts: await memory() });
