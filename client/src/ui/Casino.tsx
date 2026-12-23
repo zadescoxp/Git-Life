@@ -5,6 +5,7 @@ import { connection } from '../net/connection';
 import { REST } from '../render/Slots';
 import { SIGN_IN, useAccount } from '../state/account';
 import { RESULT, useLive, type LivePoker, type LiveTable } from '../state/live';
+import { ArcadePanel } from './Arcade';
 import { PokerPanel } from './Poker';
 
 const number = new Intl.NumberFormat('en');
@@ -17,6 +18,7 @@ export function SeatPanel() {
   const poker = useLive((s) => s.poker);
   if (!seat) return null;
   if (seat.kind === 'machine') return <SlotPanel machine={seat.machine} />;
+  if (seat.kind === 'arcade') return <ArcadePanel key={seat.cabinet} cabinet={seat.cabinet} />;
   if (seat.kind === 'poker') return poker[seat.table] ? <PokerPanel key={seat.table} table={poker[seat.table]!} mine={seat.seat} /> : null;
   const table = tables[seat.table];
   return table ? <TablePanel key={table.id} table={table} mine={seat.seat} /> : null;
@@ -250,7 +252,7 @@ export function Purse() {
     return () => clearTimeout(id);
   }, [chips, spin, seat]);
   if (status !== 'on') return null;
-  const broke = chips < TABLES[0]!.min && (!seat || seat.kind === 'machine');
+  const broke = chips < TABLES[0]!.min && (!seat || seat.kind === 'machine' || seat.kind === 'arcade');
   return (
     <div className="purse">
       <strong>{number.format(shown)} chips</strong>
