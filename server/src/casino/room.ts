@@ -1,9 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
-  CASINO, distanceToRoad, ECONOMY, MACHINES, machineSpot, PLACE, POKER_TABLES, pokerSpot, REACH, readClientMessage, seatSpot, TABLES,
-  type CharacterId, type PlayerState, type PublicMachine, type PublicPerson, type Refusal, type ServerMessage,
+  CABINETS, CASINO, dayStart, distanceToRoad, ECONOMY, GANGWAY, MACHINES, machineSpot, onCruise, PLACE, POKER_TABLES, pokerSpot, REACH, readClientMessage, seatSpot, TABLES,
+  type CharacterId, type GameId, type PlayerState, type PublicMachine, type PublicPerson, type Refusal, type ServerMessage,
 } from '@commit-city/shared';
 import type { SavedPlayer } from '../accounts';
+import { Arcade } from './arcade';
 import { Bank, HOUSE, type Entry } from './bank';
 import { Blackjack } from './blackjack';
 import { Bots, type Bot } from './bots';
@@ -28,6 +29,8 @@ export type Vault = {
   readonly saving: boolean;
   enter(id: string, arrive: (player: SavedPlayer) => void): Promise<void>;
   record(entry: Entry, player: string): void;
+  scored(player: string, game: GameId, score: number, at: number): void;
+  ashore(player: string, at: number): void;
 };
 
 type Person = {
@@ -43,6 +46,10 @@ type Person = {
   line: Line | null;
   lostAt: number;
   machine: number | null;
+  /** Holds a ticket for the ship, and is on it. */
+  aboard: boolean;
+  /** What the arcade has paid them, and on which day. */
+  prizes: { day: number; paid: number };
   nextSpin: number;
   nextRefill: number;
 };
@@ -52,6 +59,7 @@ export class Room {
   readonly bank: Bank;
   readonly tables: Map<string, Blackjack>;
   readonly poker: Map<string, Poker>;
+  readonly arcade: Arcade;
   readonly bots: Bots;
   private readonly machines: SlotMachine[];
   private readonly atMachine = new Map<number, { id: string; name: string; character: CharacterId; bot: boolean }>();
@@ -82,8 +90,25 @@ export class Room {
         if (p) this.tell(p, { t: 'hole', table: t.id, hand, cards });
       },
     }, this.now)]));
+    this.arcade = new Arcade({
+      bank: this.bank,
+      tell: (message, except) => this.tellAll(message, except ? this.people.get(except) : undefined),
+      allowance: (id) => {
+        const p = this.people.get(id);
+        return p ? CASINO.arcade.prizesPerDay - (p.prizes.day === dayStart(this.now) ? p.prizes.paid : 0) : Infinity;
+      },
+      finished: (id, game, score, prize) => {
+        const p = this.people.get(id);
+        if (!p) return;
+        const day = dayStart(this.now);
+        p.prizes = { day, paid: (p.prizes.day === day ? p.prizes.paid : 0) + prize };
+        if (p.saved) this.vault!.scored(id, game, score, this.now);
+        this.tell(p, { t: 'chips', chips: this.bank.balance(id) });
+      },
+    }, this.now);
     this.bots = new Bots({
       bank: this.bank,
+      arcade: this.arcade,
       tables: TABLES.map((t) => ({ table: this.tables.get(t.id)!, min: t.min, max: t.max })),
       poker: POKER_TABLES.map((info) => ({ table: this.poker.get(info.id)!, info })),
       machines: this.machines,
@@ -106,6 +131,7 @@ export class Room {
     this.bots.tick(this.now);
     for (const table of this.tables.values()) table.tick(this.now);
     for (const table of this.poker.values()) table.tick(this.now);
+    this.arcade.tick(this.now);
     this.flush();
   }
 
@@ -222,6 +248,40 @@ export class Room {
         this.setMachine(m.machine, { id: p.id, name: p.name, character: p.character, bot: false });
         return null;
       }
+      case 'cabinet': {
+        const cabinet = CABINETS[m.cabinet];
+        if (!cabinet) return 'notAllowed';
+        if (this.sitting(p)) return 'notNow';
+        const spot = machineSpot(cabinet);
+        if (Math.hypot(p.at.x - spot.x, p.at.z - spot.z) > REACH) return 'tooFar';
+        const no = this.arcade.sit(cabinet.id, { id: p.id, name: p.name, character: p.character, bot: false });
+        if (!no) p.at = { ...p.at, ...spot, speed: 0 };
+        return no;
+      }
+      case 'start': {
+        if (!this.safe(p)) return 'notSaving';
+        const no = this.arcade.start(p.id, this.now);
+        if (!no) this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
+        return no;
+      }
+      case 'keys':
+        return this.arcade.keys(p.id, m.no, m.to, m.log, this.now);
+      case 'board': {
+        if (p.aboard || this.sitting(p)) return 'notNow';
+        if (Math.hypot(p.at.x - GANGWAY.quay.x, p.at.z - GANGWAY.quay.z) > REACH) return 'tooFar';
+        if (!this.safe(p)) return 'notSaving';
+        if (!this.bank.move(p.id, HOUSE, CASINO.cruise.fare, 'ticket', 'merry-merge')) return 'notEnoughChips';
+        this.cross(p, true);
+        this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
+        return null;
+      }
+      case 'ashore': {
+        if (!p.aboard || this.sitting(p)) return 'notNow';
+        if (Math.hypot(p.at.x - GANGWAY.deck.x, p.at.z - GANGWAY.deck.z) > REACH) return 'tooFar';
+        this.cross(p, false);
+        if (p.saved) this.vault!.ashore(p.id, this.now);
+        return null;
+      }
       case 'leave':
         this.standUp(p);
         return null;
@@ -271,6 +331,15 @@ export class Room {
     }
   }
 
+  /** Through the gate, one way or the other. */
+  private cross(p: Person, aboard: boolean) {
+    p.aboard = aboard;
+    p.at = onBoard(p.at, aboard);
+    p.movedAt = 0;
+    this.moved.add(p.id);
+    this.tell(p, { t: 'cruise', aboard });
+  }
+
   /** Saved chips are only at stake while they can be written down. */
   private safe(p: Person) {
     return !p.saved || this.vault!.saving;
@@ -298,6 +367,7 @@ export class Room {
       p = {
         id, token: randomBytes(32).toString('hex'), saved: player !== undefined, name: player?.name ?? `Guest ${randomInt(1000, 10000)}`, character, line,
         at: { x: 0, y: 0, z: 0, yaw: Math.PI, speed: 0, grounded: true },
+        aboard: player?.aboard ?? false, prizes: { day: dayStart(this.now), paid: player?.prizesToday ?? 0 },
         movedAt: 0, lostAt: 0, machine: null, nextSpin: 0, nextRefill: player && player.rescuedAt > 0 ? player.rescuedAt + RESCUE_EVERY : 0,
       };
       this.people.set(id, p);
@@ -308,14 +378,17 @@ export class Room {
         this.bank.move(HOUSE, id, CASINO.practiceChips, 'practice', id);
       }
     }
+    // Whoever holds a ticket is on the ship, even after reloading the page.
+    if (onCruise(p.at.x, p.at.z) !== p.aboard) p.at = onBoard(p.at, p.aboard);
     // They start wherever their browser puts them, so the first move may be a long one.
     p.movedAt = 0;
     this.tell(p, {
-      t: 'welcome', id: p.id, token: p.saved ? null : p.token, saved: p.saved, name: p.name, chips: this.bank.balance(p.id),
+      t: 'welcome', id: p.id, token: p.saved ? null : p.token, saved: p.saved, name: p.name, chips: this.bank.balance(p.id), aboard: p.aboard,
       people: [...this.people.values()].filter((o) => o.line && o !== p).map((o) => this.publicPerson(o)),
       tables: [...this.tables.values()].map((t) => t.view()),
       poker: [...this.poker.values()].map((t) => t.view()),
       machines: this.machines.map((m) => this.publicMachine(m.id)),
+      cabinets: this.arcade.cabinets.map((c) => this.arcade.view(c)),
     });
     this.tellAll({ t: 'person', person: this.publicPerson(p) }, p);
     return p;
@@ -324,7 +397,9 @@ export class Room {
   /** Positions only decide who can reach a table. Impossible ones are ignored. */
   private move(p: Person, at: PlayerState) {
     if (this.sitting(p)) return;
-    if (Math.hypot(at.x, at.z) > PLACE.edge + 1 || at.y < -1 || at.y > 12 || !Number.isFinite(distanceToRoad(at.x, at.z))) return;
+    // The gate is a wall to everybody: only a ticket puts you on the other side of it, and only giving it up brings you back.
+    if (p.aboard ? !onCruise(at.x, at.z) : at.z < GANGWAY.gate || Math.hypot(at.x, at.z) > PLACE.edge + 1) return;
+    if (at.y < -1 || at.y > 12 || !Number.isFinite(distanceToRoad(at.x, at.z))) return;
     const seconds = (this.now - p.movedAt) / 1000;
     if (p.movedAt > 0 && Math.hypot(at.x - p.at.x, at.z - p.at.z) > MAX_SPEED * Math.min(seconds, 3) + 1.5) return;
     const same = at.x === p.at.x && at.y === p.at.y && at.z === p.at.z && at.yaw === p.at.yaw && at.speed === p.at.speed;
@@ -348,11 +423,12 @@ export class Room {
   }
 
   private sitting(p: Person) {
-    return p.machine !== null || this.tableOf(p.id) !== null;
+    return p.machine !== null || this.arcade.of(p.id) !== null || this.tableOf(p.id) !== null;
   }
 
   private standUp(p: Person) {
     this.tableOf(p.id)?.leave(p.id);
+    this.arcade.leave(p.id);
     if (p.machine !== null) {
       this.setMachine(p.machine, null);
       p.machine = null;
@@ -411,3 +487,5 @@ export class Room {
     for (const p of this.people.values()) if (p !== except) p.line?.send(text);
   }
 }
+
+const onBoard = (at: PlayerState, aboard: boolean): PlayerState => ({ ...at, ...(aboard ? GANGWAY.deck : GANGWAY.quay), y: 0, yaw: aboard ? Math.PI : 0, speed: 0 });
