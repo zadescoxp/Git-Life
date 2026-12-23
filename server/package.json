@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../.env src/main.ts",
-    "demo": "tsx src/demo/main.ts"
+    "demo": "tsx src/demo/main.ts",
+    "setup": "tsx src/setup.ts"
   },
   "dependencies": {
     "@commit-city/shared": "^0.1.0",
