@@ -1,5 +1,5 @@
 import { Color } from 'three';
-import { BONE, CHAIN_LINKS, COAT_ANGLES, skirtPoint, type Rig } from './skeleton';
+import { BONE, COAT_ANGLES, COAT_ROWS, coatBone, skirtPoint, type Rig } from './skeleton';
 import type { Cell } from './helmet';
 import { curve, handover, mix, smooth, type SkinBuilder, type V3, type Weights } from './surface';
 
@@ -54,36 +54,18 @@ function trunkPoint(rig: Rig, bust: number, angle: number, yRef: number, out = 0
 const trunkWeights = (rig: Rig, p: V3): Weights =>
   handover([[0.98, BONE.hips], [1.08, BONE.spine], [1.16, BONE.spine], [1.27, BONE.chest], [1.545, BONE.chest], [1.62, BONE.neck]].map(([y, b]) => [y! * rig.s, b!] as const), p[1]);
 
-/** Shares a point on the coat's skirt between the chains either side and the links above and below. */
-function skirtWeights(angle: number, v: number): Weights {
-  const a = ((angle % TAU) + TAU) % TAU;
-  const around = COAT_ANGLES.map((x) => ((x % TAU) + TAU) % TAU);
-  let c0 = 0;
-  let c1 = 0;
-  let k = 0;
-  if (a <= around[0]!) k = 0;
-  else if (a >= around[around.length - 1]!) c0 = c1 = around.length - 1;
-  else {
-    c0 = around.findIndex((x, i) => a >= x && a <= (around[i + 1] ?? TAU));
-    c1 = c0 + 1;
-    k = (a - around[c0]!) / (around[c1]! - around[c0]!);
-  }
-  const along = v * CHAIN_LINKS - 0.5;
-  const l0 = Math.min(CHAIN_LINKS - 1, Math.max(0, Math.floor(along)));
-  const l1 = Math.min(CHAIN_LINKS - 1, l0 + 1);
-  const m = smooth(0, 1, Math.min(1, Math.max(0, along - l0)));
-  const bone = (c: number, l: number) => BONE.coat + c * CHAIN_LINKS + l;
-  const held = smooth(0.12, 0, v);
-  return [
-    [BONE.hips, held * 4],
-    [bone(c0, l0), (1 - k) * (1 - m)], [bone(c0, l1), (1 - k) * m],
-    [bone(c1, l0), k * (1 - m)], [bone(c1, l1), k * m],
-  ].reduce<Weights>((all, [b, w]) => {
-    const same = all.find((x) => x[0] === b);
-    if (same) same[1] += w!;
-    else all.push([b!, w!]);
-    return all;
-  }, []);
+/** Hangs a point of the coat from the four corners of the net around it. `angle` runs 0 to π on both sides. */
+export function skirtWeights(side: number, angle: number, v: number): Weights {
+  const last = COAT_ANGLES.length - 1;
+  let c = 0;
+  while (c < last - 1 && angle > COAT_ANGLES[c + 1]!) c += 1;
+  const across = Math.min(1, Math.max(0, (angle - COAT_ANGLES[c]!) / (COAT_ANGLES[c + 1]! - COAT_ANGLES[c]!)));
+  const down = Math.min(1, Math.max(0, v)) * COAT_ROWS;
+  const row = Math.min(COAT_ROWS - 1, Math.floor(down));
+  const k = down - row;
+  const weights: Weights = row === 0 ? [[BONE.hips, 1 - k]] : [[coatBone(side, c, row), (1 - across) * (1 - k)], [coatBone(side, c + 1, row), across * (1 - k)]];
+  weights.push([coatBone(side, c, row + 1), (1 - across) * k], [coatBone(side, c + 1, row + 1), across * k]);
+  return weights;
 }
 
 /** How far round the front of the coat is open, at a reference height. */
@@ -145,31 +127,25 @@ export function buildOutfit(b: SkinBuilder, rig: Rig, o: Outfit, art: { chest: C
   }, trunk);
   if (mid) b.surface({ nu: 24, nv: 8, color: o.lining, gloss: 0.3, flip: true }, (u, v) => upper(u, v, cloth - 0.009).p, trunk);
 
-  // Coat, waist to hem: this part hangs from the simulated chains.
-  const skirtAngle = (u: number) => mix(0.42, TAU - 0.42, u);
+  // Coat, waist to hem: two sheets that hang from the simulated net, meeting at a vent down the back.
   const folds = (a: number, v: number) => (Math.sin(a * 7) * 0.007 + Math.sin(a * 13 + 1) * 0.0035) * v;
-  const seat = (p: V3, a: number) => skirtWeights(a, (p[1] - rig.waistY) / (rig.hemY - rig.waistY));
-  b.surface({ nu: 44, nv: 13, color: coat, gloss: 0.07, flip: true, minU: 11, minV: 6 }, (u, v) => {
-    const a = skirtAngle(u);
-    const fold = folds(a, v);
-    return { p: skirtPoint(rig, a, v, fold), color: coat.clone().lerp(shade, fold < -0.0035 ? 0.55 : 0) };
-  }, (p, u) => seat(p, skirtAngle(u)));
-  b.surface({ nu: 28, nv: 8, color: o.lining, gloss: 0.35, flip: false, minU: 9, minV: 4 }, (u, v) => {
-    const a = skirtAngle(u);
-    return { p: skirtPoint(rig, a, v, folds(a, v) - 0.009), color: new Color(o.lining) };
-  }, (p, u) => seat(p, skirtAngle(u)));
+  for (const side of [0, 1]) {
+    const sign = side ? -1 : 1;
+    const [first, last] = [COAT_ANGLES[0], COAT_ANGLES[COAT_ANGLES.length - 1]!];
+    const angle = (u: number) => mix(first, last, u);
+    const at = (u: number, v: number, out: number) => skirtPoint(rig, sign * angle(u), v, folds(sign * angle(u), v) + out);
+    const hang = (_: V3, u: number, v: number) => skirtWeights(side, angle(u), v);
+    b.surface({ nu: 22, nv: 13, color: coat, gloss: 0.07, flip: !side, minU: 6, minV: 6 }, (u, v) => (
+      { p: at(u, v, 0), color: coat.clone().lerp(shade, folds(sign * angle(u), v) < -0.0035 ? 0.55 : 0) }
+    ), hang);
+    b.surface({ nu: 14, nv: 8, color: o.lining, gloss: 0.35, flip: !!side, minU: 6, minV: 4 }, (u, v) => at(u, v, -0.009), hang);
+    if (!mid) continue;
 
-  // Piping down both front edges and round the hem.
-  if (mid) {
+    // Piping down the front edge, and trim round the hem.
     const pipe = { seg: 5, color: o.accent, glow: o.glowing, gloss: 0.6 };
-    for (const side of [0, 1]) {
-      b.tube({ ...pipe, steps: 12 }, Array.from({ length: 9 }, (_, i) => ({ p: skirtPoint(rig, skirtAngle(side), i / 8, folds(skirtAngle(side), i / 8) - 0.004), a: 0.0042 })), (p) => seat(p, skirtAngle(side)));
-      b.tube({ ...pipe, steps: 10 }, Array.from({ length: 9 }, (_, i) => ({ p: upper(side, (i / 8) * 0.94, cloth - 0.004).p, a: 0.0042 })), trunk);
-    }
-    b.surface({ nu: 44, nv: 4, closed: false, color: o.trim, gloss: 0.4, flip: true }, (u, v) => {
-      const a = skirtAngle(u);
-      return skirtPoint(rig, a, 0.955 + v * 0.045, folds(a, 1) + 0.0035);
-    }, (p, u) => seat(p, skirtAngle(u)));
+    b.tube({ ...pipe, steps: 12 }, Array.from({ length: 9 }, (_, i) => ({ p: at(0, i / 8, -0.004), a: 0.0042 })), (p) => skirtWeights(side, first, (p[1] - rig.waistY) / (rig.hemY - rig.waistY)));
+    b.tube({ ...pipe, steps: 10 }, Array.from({ length: 9 }, (_, i) => ({ p: upper(side, (i / 8) * 0.94, cloth - 0.004).p, a: 0.0042 })), trunk);
+    b.surface({ nu: 22, nv: 4, color: o.trim, gloss: 0.4, flip: !side }, (u, v) => at(u, 0.955 + v * 0.045, 0.0035), (p, u, v) => hang(p, u, 0.955 + v * 0.045));
   }
 
   // Belt and buckle, hiding the join.
