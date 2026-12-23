@@ -1,4 +1,4 @@
-export type Reason = 'practice' | 'botStake' | 'refill' | 'bet' | 'betBack' | 'win' | 'spin' | 'slotWin' | 'left' | 'welcome' | 'commits' | 'rescue';
+export type Reason = 'practice' | 'botStake' | 'refill' | 'bet' | 'betBack' | 'win' | 'spin' | 'slotWin' | 'left' | 'buyIn' | 'cashOut' | 'potLost' | 'potWon' | 'welcome' | 'commits' | 'rescue';
 export type Entry = { no: number; at: number; from: string; to: string; amount: number; reason: Reason; ref: string };
 
 export const HOUSE = 'house';
