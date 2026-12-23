@@ -22,3 +22,4 @@ const close = () => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, close);
 await app.listen({ port: Number(process.env.PORT ?? 8787), host: '127.0.0.1' });
 console.log(`Made-up GitHub is on. Names to try: ${Object.keys(PEOPLE).join(', ')}, demo-limit, demo-down.`);
+console.log('To play as yourself instead, run npm run setup once, then npm run dev.');
