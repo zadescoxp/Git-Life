@@ -28,7 +28,7 @@ type Grant = { login: string; challenge: string; redirect: string };
 const chooser = (address: URL) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Made-up GitHub</title>
 <style>body{font:18px/1.5 system-ui,sans-serif;max-width:30rem;margin:12vh auto;padding:0 1.5rem;color:#1c1838;background:#fff3dc}a{display:block;margin:.6rem 0;padding:.7rem 1rem;border:2px solid #1c1838;border-radius:10px;background:#fff;color:inherit;font-weight:650}a:hover{background:#ffe04a}</style>
 <h1>Made-up GitHub</h1><p>This stands in for GitHub in the demo. No real account is involved. Who do you want to be?</p>
-${[...Object.keys(PEOPLE), 'demo-down'].map((name) => `<a href="${next(address, { as: name })}">${name}</a>`).join('')}<p><a href="${next(address, { as: '' })}">Cancel</a></p>`;
+${[...Object.keys(PEOPLE), 'demo-down'].map((name) => `<a href="${next(address, { as: name })}">${name}</a>`).join('')}<p><a href="${next(address, { as: '' })}">Cancel</a></p><p>To play with your own commits, stop the demo, run <code>npm run setup</code> once, then <code>npm run dev</code>.</p>`;
 
 const next = (address: URL, extra: Record<string, string>) => {
   const to = new URL(address);
