@@ -4,7 +4,8 @@ import { printSheet, symbolArea, SYMBOLS } from '../casino/print';
 import { connection } from '../net/connection';
 import { REST } from '../render/Slots';
 import { SIGN_IN, useAccount } from '../state/account';
-import { RESULT, useLive, type LiveTable } from '../state/live';
+import { RESULT, useLive, type LivePoker, type LiveTable } from '../state/live';
+import { PokerPanel } from './Poker';
 
 const number = new Intl.NumberFormat('en');
 const { blackjack: RULES, slots: SLOTS } = CASINO;
@@ -13,14 +14,16 @@ const { blackjack: RULES, slots: SLOTS } = CASINO;
 export function SeatPanel() {
   const seat = useLive((s) => s.seat);
   const tables = useLive((s) => s.tables);
+  const poker = useLive((s) => s.poker);
   if (!seat) return null;
   if (seat.kind === 'machine') return <SlotPanel machine={seat.machine} />;
+  if (seat.kind === 'poker') return poker[seat.table] ? <PokerPanel key={seat.table} table={poker[seat.table]!} mine={seat.seat} /> : null;
   const table = tables[seat.table];
   return table ? <TablePanel key={table.id} table={table} mine={seat.seat} /> : null;
 }
 
 /** Runs a shortcut key while the panel is showing. */
-function useKeys(keys: Record<string, (() => void) | undefined>) {
+export function useKeys(keys: Record<string, (() => void) | undefined>) {
   const latest = useRef(keys);
   latest.current = keys;
   useEffect(() => {
@@ -37,7 +40,7 @@ function useKeys(keys: Record<string, (() => void) | undefined>) {
 }
 
 /** Whole seconds left until something runs out. */
-function useCountdown(table: LiveTable): number {
+export function useCountdown(table: LiveTable | LivePoker): number {
   const [left, setLeft] = useState(0);
   useEffect(() => {
     const tick = () => setLeft(Math.max(0, Math.ceil((table.left - (performance.now() - table.at)) / 1000)));
@@ -154,7 +157,7 @@ function outcome(me: PublicSeat, dealer: number): string {
   return `${words}. ${number.format(bet - paid)} to the house.`;
 }
 
-function Leave({ label }: { label: string }) {
+export function Leave({ label }: { label: string }) {
   return <button type="button" className="plain" onClick={() => connection.send({ t: 'leave' })}>{label} <kbd>E</kbd></button>;
 }
 
@@ -229,7 +232,10 @@ function Pays() {
 
 /** Your chips. They come from the server, and nothing here can change them. */
 export function Purse() {
-  const { chips, name, status, seat, saved } = useLive();
+  const { chips: loose, name, status, seat, saved, poker } = useLive();
+  // Chips in front of you at poker are still yours.
+  const stack = seat?.kind === 'poker' ? poker[seat.table]?.seats[seat.seat]?.stack ?? 0 : 0;
+  const chips = loose + stack;
   const canSignIn = useAccount((s) => s.canSignIn);
   const spin = useLive((s) => s.spin);
   const [shown, setShown] = useState(chips);
@@ -244,10 +250,11 @@ export function Purse() {
     return () => clearTimeout(id);
   }, [chips, spin, seat]);
   if (status !== 'on') return null;
-  const broke = chips < TABLES[0]!.min && !(seat?.kind === 'table');
+  const broke = chips < TABLES[0]!.min && (!seat || seat.kind === 'machine');
   return (
     <div className="purse">
       <strong>{number.format(shown)} chips</strong>
+      {stack > 0 && <span>{number.format(stack)} of them on the table</span>}
       <span>{saved ? `${name}, saved` : `${name}, playing with practice chips`}</span>
       {broke && <button type="button" className="plain" onClick={() => connection.send({ t: 'refill' })}>{saved ? `Ask the house for ${ECONOMY.rescue.chips}` : `Borrow ${CASINO.practiceChips} more`}</button>}
       {!saved && canSignIn && !seat && <a className="plain" href={SIGN_IN}>Sign in and play with my commits</a>}
