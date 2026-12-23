@@ -1,4 +1,4 @@
-import { beside, createRng, PLACE, type Spot } from '@commit-city/shared';
+import { beside, createRng, GANGWAY, PLACE, type Spot } from '@commit-city/shared';
 import type { InstanceItem } from '../gfx/instances';
 import { HOUSE_TINTS, LIGHT, PALETTE as P } from '../gfx/palette';
 import { GeoBuilder } from '../gfx/geo';
@@ -8,6 +8,7 @@ import { buildCar, CAR_KINDS, carSize } from './cars';
 import { casinoColliders, casinoLights, casinoShell, ropePost } from './casino';
 import { CAFE, cafe, cafeTable, FOUNTAIN, fountain, HOTEL, hotel, HOUSE, palm, townhouse } from './hotels';
 import { interior } from './interior';
+import { ship } from './ship';
 import { bench, lampPost, LAMP_HEIGHT, pine } from './props';
 import { CAFE_AT, cafeTables, HOTEL_AT, planSquare } from './square';
 import { QUAY, seaward, terrainHeight } from './terrain';
@@ -18,7 +19,7 @@ const { room, round } = PLACE;
 export function buildScene(theme: Theme): SceneParts {
   const rng = createRng(1863);
   const plan = planSquare();
-  const inside = interior();
+  const [inside, cruise] = [interior(), ship()];
   const seasonal = theme.scene(plan);
   const own: SceneParts = { sets: [], lights: [], occluders: [], colliders: [...casinoColliders()], props: [], stickers: [] };
   const add = (name: string, items: InstanceItem[], levels: SetSpec['levels']) => own.sets.push({ name, items, levels, zone: 'outside' });
@@ -99,7 +100,9 @@ export function buildScene(theme: Theme): SceneParts {
     balustrade(b, 9.2, detail);
     return b.build();
   };
-  const rails: InstanceItem[] = Array.from({ length: 10 }, (_, i) => ({ x: -41.4 + i * 9.2, z: QUAY + 0.7 }));
+  const rails: InstanceItem[] = Array.from({ length: 10 }, (_, i) => ({ x: -41.4 + i * 9.2, z: QUAY + 0.7 }))
+    // The ship's gate stands where one of them was.
+    .filter((r) => Math.abs(r.x! - GANGWAY.x) > 1);
   add('sea-rail', rails, [{ geometries: [rail(true)], maxDistance: 34, castShadow: true }, { geometries: [rail(false)], maxDistance: 300 }]);
   const wall = new GeoBuilder();
   wall.box(150, 5, 3.4, 0, -4.94, QUAY - 1.2, P.ivoryShade);
@@ -144,7 +147,7 @@ export function buildScene(theme: Theme): SceneParts {
     { geometries: [pine('far', 11 + i * 7, theme.frost)], maxDistance: 420 },
   ]));
 
-  const all = [own, { ...seasonal, sets: seasonal.sets.map((s): SetSpec => ({ zone: 'outside', ...s })) }, inside];
+  const all = [own, { ...seasonal, sets: seasonal.sets.map((s): SetSpec => ({ zone: 'outside', ...s })) }, inside, cruise];
   const occluders = all.flatMap((p) => p.occluders);
   for (const o of occluders) o.strength ??= 0.65;
   return {
