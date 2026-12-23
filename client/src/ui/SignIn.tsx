@@ -12,7 +12,7 @@ const PROBLEM: Record<SignInError, string> = {
   tooMany: "That's a lot of sign-ins. Try again in a minute.",
   githubBusy: 'GitHub has asked us to slow down. Try again in a few minutes.',
   githubDown: 'GitHub is having trouble answering. Try again in a minute.',
-  notSetUp: "Signing in isn't set up properly on this server yet.",
+  notSetUp: import.meta.env.DEV ? "GitHub didn't accept this game's Client ID and secret. Stop the game, run npm run setup, and paste them again." : "Signing in isn't set up properly on this server yet.",
   server: 'Something went wrong on our side. Please try again.',
   badName: 'GitHub sent an answer we could not read. Please try again.',
   notFound: 'GitHub sent an answer we could not read. Please try again.',
@@ -36,7 +36,9 @@ export function WaysIn() {
       ) : (
         <>
           <button type="button" className="enter" onClick={start}>{practice}</button>
-          {known && <p className="small">Signing in with GitHub isn't switched on here yet.</p>}
+          {known && (import.meta.env.DEV
+            ? <p className="small">To play with your own commits, connect GitHub: stop the game, run <code>npm run setup</code>, then <code>npm run dev</code>.</p>
+            : <p className="small">Signing in with GitHub isn't switched on here yet.</p>)}
         </>
       )}
     </>
