@@ -1,10 +1,12 @@
-import type { Card, HandResult, PublicMachine, PublicPerson, PublicPoker, PublicTable, Refusal, ServerMessage, SlotSymbol } from '@commit-city/shared';
+import type { Card, GameId, HandResult, PublicCabinet, PublicMachine, PublicPerson, PublicPoker, PublicTable, Refusal, ServerMessage, SlotSymbol } from '@commit-city/shared';
 import { create } from 'zustand';
 
 export type Status = 'off' | 'connecting' | 'on' | 'lost' | 'full' | 'elsewhere';
 export type LiveTable = PublicTable & { /** When it arrived, for counting down. */ at: number };
 export type LivePoker = PublicPoker & { at: number };
-export type Seat = { kind: 'table' | 'poker'; table: string; seat: number } | { kind: 'machine'; machine: number };
+export type Seat = { kind: 'table' | 'poker'; table: string; seat: number } | { kind: 'machine'; machine: number } | { kind: 'arcade'; cabinet: number };
+/** The gate to the ship: which way it would take you. */
+export type Gate = 'board' | 'ashore';
 export type Spin = { machine: number; id: string; bet: number; stops: number[]; line: SlotSymbol[]; paid: number; at: number };
 
 type LiveState = {
@@ -19,6 +21,13 @@ type LiveState = {
   /** My own two cards, which only this browser has been told. */
   hole: { table: string; hand: number; cards: Card[] } | null;
   machines: Record<number, PublicMachine>;
+  cabinets: Record<number, PublicCabinet>;
+  /** How my last arcade game went. */
+  scored: { game: GameId; score: number; prize: number; capped: boolean } | null;
+  /** Holding a ticket, and so on the ship. */
+  aboard: boolean;
+  /** The question at the gate, while it is on the screen. */
+  asking: Gate | null;
   /** Everyone walking about, by the server's id. */
   people: Record<string, PublicPerson>;
   /** Where the server says I am sitting. */
@@ -27,11 +36,11 @@ type LiveState = {
   spin: Spin | null;
   notice: { text: string; no: number } | null;
   /** Seats near enough to take. */
-  offer: { seat: Seat; label: string } | null;
+  offer: { seat: Seat; gate?: undefined; label: string } | { gate: Gate; seat?: undefined; label: string } | null;
 };
 
 export const useLive = create<LiveState>(() => ({
-  status: 'off', me: null, name: '', saved: false, chips: 0, tables: {}, poker: {}, hole: null, machines: {}, people: {}, seat: null, spin: null, notice: null, offer: null,
+  status: 'off', me: null, name: '', saved: false, chips: 0, tables: {}, poker: {}, hole: null, machines: {}, cabinets: {}, scored: null, aboard: false, asking: null, people: {}, seat: null, spin: null, notice: null, offer: null,
 }));
 
 export const SORRY: Record<Refusal, string> = {
@@ -47,8 +56,8 @@ export const SORRY: Record<Refusal, string> = {
   full: 'The casino is full. Try again in a few minutes.',
   stillHaveChips: 'You still have chips to play with.',
   rescueLater: 'The house helps once a day. New commits add chips too.',
-  signInFirst: 'This table plays for saved chips. Sign in with GitHub, or try the Orion table.',
-  practiceOnly: 'Orion is for practice chips. Yours are saved, so play at Vega or Lyra.',
+  signInFirst: 'This table plays for saved chips. Sign in with GitHub, or sit at a practice table.',
+  practiceOnly: 'That table is for practice chips. Yours are saved, so pick a poker table that says so.',
   badBuyIn: "This table doesn't take that amount.",
   notSaving: "Chips can't be saved right now, so bets are paused. Try again soon.",
 };
@@ -66,7 +75,7 @@ export function onLive(listener: Listener): () => void {
 let notices = 0;
 export const notify = (text: string) => useLive.setState({ notice: { text, no: (notices += 1) } });
 
-function seatOf(me: string | null, tables: LiveState['tables'], poker: LiveState['poker'], machines: LiveState['machines']): Seat | null {
+function seatOf(me: string | null, tables: LiveState['tables'], poker: LiveState['poker'], machines: LiveState['machines'], cabinets: LiveState['cabinets']): Seat | null {
   if (!me) return null;
   for (const t of Object.values(tables)) {
     const seat = t.seats.findIndex((s) => s?.id === me);
@@ -77,6 +86,7 @@ function seatOf(me: string | null, tables: LiveState['tables'], poker: LiveState
     if (seat >= 0) return { kind: 'poker', table: t.id, seat };
   }
   for (const m of Object.values(machines)) if (m.player?.id === me) return { kind: 'machine', machine: m.id };
+  for (const c of Object.values(cabinets)) if (c.player?.id === me) return { kind: 'arcade', cabinet: c.id };
   return null;
 }
 
@@ -86,8 +96,8 @@ export function receive(message: ServerMessage) {
   const s = useLive.getState();
   const at = performance.now();
   const placed = (next: Partial<LiveState>) => {
-    const seat = seatOf(next.me ?? s.me, next.tables ?? s.tables, next.poker ?? s.poker, next.machines ?? s.machines);
-    useLive.setState({ ...next, ...(same(seat, s.seat) ? {} : { seat, spin: null, offer: null }) });
+    const seat = seatOf(next.me ?? s.me, next.tables ?? s.tables, next.poker ?? s.poker, next.machines ?? s.machines, next.cabinets ?? s.cabinets);
+    useLive.setState({ ...next, ...(same(seat, s.seat) ? {} : { seat, spin: null, scored: null, offer: null, asking: null }) });
   };
   switch (message.t) {
     case 'welcome':
@@ -98,6 +108,8 @@ export function receive(message: ServerMessage) {
         poker: Object.fromEntries(message.poker.map((t) => [t.id, { ...t, at }])),
         hole: null,
         machines: Object.fromEntries(message.machines.map((m) => [m.id, m])),
+        cabinets: Object.fromEntries(message.cabinets.map((c) => [c.id, c])),
+        aboard: message.aboard,
       });
       break;
     case 'person':
@@ -128,6 +140,17 @@ export function receive(message: ServerMessage) {
       });
       break;
     }
+    case 'cabinet':
+      placed({ cabinets: { ...s.cabinets, [message.cabinet.id]: message.cabinet } });
+      break;
+    case 'scored': {
+      const { id, game, score, prize, capped } = message;
+      if (id === s.me) useLive.setState({ scored: { game, score, prize, capped } });
+      break;
+    }
+    case 'cruise':
+      useLive.setState({ aboard: message.aboard, asking: null, offer: null });
+      break;
     case 'chips':
       useLive.setState({ chips: message.chips });
       break;
@@ -138,6 +161,7 @@ export function receive(message: ServerMessage) {
     case 'elsewhere':
       useLive.setState({ status: 'elsewhere', seat: null });
       break;
+    case 'keys':
     case 'moves':
       break;
   }
