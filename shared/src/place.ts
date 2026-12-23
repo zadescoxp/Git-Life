@@ -56,6 +56,28 @@ export const TABLES: readonly TableInfo[] = [
   { id: 'nova', name: 'Nova', x: 8.4, z: -24.5, yaw: -0.32, min: 100, max: 1_000 },
 ];
 
+export type PokerInfo = Spot & {
+  id: string;
+  name: string;
+  small: number;
+  big: number;
+  buyIn: { min: number; max: number };
+  /**
+   * Whether it plays for saved chips. Practice chips are free, so they never share a table with
+   * chips that are kept: losing them on purpose would turn them into real ones.
+   */
+  saved: boolean;
+};
+
+export const POKER_TABLES: readonly PokerInfo[] = [
+  { id: 'orion', name: 'Orion', x: -8.6, z: -15.7, yaw: 0, small: 5, big: 10, buyIn: { min: 200, max: 1_000 }, saved: false },
+  { id: 'vega', name: 'Vega', x: 8.6, z: -15.7, yaw: 0, small: 5, big: 10, buyIn: { min: 200, max: 1_000 }, saved: true },
+  { id: 'lyra', name: 'Lyra', x: 0, z: -21.2, yaw: 0, small: 25, big: 50, buyIn: { min: 1_000, max: 5_000 }, saved: true },
+];
+
+/** An oval. The dealer stands in the middle of the -Z side. */
+export const POKER = { hx: 1.75, hz: 1.05, gap: 0.5, angles: [-2.02, -1.22, -0.44, 0.44, 1.22, 2.02] } as const;
+
 export const TABLE = { radius: 1.62, height: 1.0, stoolRadius: 2.12 } as const;
 export const SEAT_ANGLES = [-1.12, -0.56, 0, 0.56, 1.12] as const;
 export const STOOL_HEIGHT = 0.78;
@@ -65,6 +87,20 @@ export function beside(at: Spot, x: number, z: number): { x: number; z: number }
   const [c, s] = [Math.cos(at.yaw), Math.sin(at.yaw)];
   return { x: at.x + x * c + z * s, z: at.z - x * s + z * c };
 }
+
+/** A point on the poker table, `out` of the way from the middle to the edge, in front of a seat. */
+export function pokerPoint(seat: number, out: number, gap = 0): { x: number; z: number } {
+  const a = -POKER.angles[seat]!;
+  return { x: Math.sin(a) * (POKER.hx * out + gap), z: Math.cos(a) * (POKER.hz * out + gap) };
+}
+
+/** Seats go round clockwise, as the deal does, starting on the dealer's left. */
+export function pokerSpot(table: Spot, seat: number): Spot {
+  const p = pokerPoint(seat, 1, POKER.gap);
+  return { ...beside(table, p.x, p.z), yaw: table.yaw + Math.atan2(p.x * -0.62, -p.z) };
+}
+
+export const pokerDealerSpot = (table: Spot): Spot => ({ ...beside(table, 0, -POKER.hz - 0.34), yaw: table.yaw });
 
 /** Where somebody in this seat sits, facing the table. Seat 0 is on the dealer's left, and acts first. */
 export function seatSpot(table: Spot, seat: number): Spot {
@@ -83,6 +119,17 @@ export const MACHINES: readonly MachineInfo[] = [-1, 1].flatMap((side, bank) =>
 );
 
 export const machineSpot = (m: Spot): Spot => ({ ...beside(m, 0, 1.12), yaw: m.yaw + Math.PI });
+
+/** The way from the door to just behind a seat, round the poker tables. */
+export function wayTo(seat: Spot): { x: number; z: number }[] {
+  const s = Math.sign(seat.x) || 1;
+  const behind = { x: seat.x - Math.sin(seat.yaw), z: seat.z - Math.cos(seat.yaw) };
+  const door = { x: 0, z: doorZ - 4.2 };
+  if (Math.abs(seat.x) > 15) return [door, { x: s * 12.4, z: doorZ - 4.7 }, { x: s * 16.4, z: seat.z }];
+  // The front tables can be walked round on either side, the ones further in are reached between them.
+  if (seat.z > -18.6) return [door, { x: s * (Math.abs(seat.x) > 8.6 ? 12.4 : 4.3), z: doorZ - 4.9 }, { x: s * (Math.abs(seat.x) > 8.6 ? 12.4 : 4.3), z: behind.z }, behind];
+  return [door, { x: s * 4.3, z: doorZ - 5 }, { x: s * 4.3, z: Math.max(-25.6, Math.min(-20.4, behind.z)) }, behind];
+}
 
 /** How close you must be standing to take a seat. The server checks. */
 export const REACH = 4;
