@@ -1,19 +1,31 @@
-import type { Collider } from '@commit-city/shared';
 import type { BufferGeometry } from 'three';
 import type { BakedLight, Occluder } from '../gfx/bake';
 import type { InstanceItem, InstanceLevel } from '../gfx/instances';
 import type { Sticker } from '../state/stickers';
 import type { PropSpec } from '../toys/catalog';
-import type { HomeFeatures, HomeKind } from '../world/homes';
-import type { StreetPlan } from '../world/streets';
+import type { SquarePlan } from '../world/square';
 
 export type SetSpec = {
   name: string;
   items: InstanceItem[];
   levels: InstanceLevel[];
+  /** Which side of the casino's walls it is on. The other side is skipped while the doors are shut. */
+  zone?: 'inside' | 'outside';
+  /** Uses the printed sheet for its colours. */
+  print?: boolean;
 };
 
-export type WorldCollider = Collider & {
+export type WorldCollider = {
+  shape: 'box' | 'cylinder';
+  /** The middle of its base. */
+  x: number;
+  y: number;
+  z: number;
+  /** Half size. For a cylinder, `hx` is the radius. */
+  hx: number;
+  hz: number;
+  height: number;
+  yaw?: number;
   /** The camera pulls in rather than looking through these. */
   blocksCamera?: boolean;
 };
@@ -43,7 +55,7 @@ export type Hour = {
 };
 
 /**
- * Everything seasonal goes through this. The city never asks which season it is, so replacing the
+ * Everything seasonal goes through this. The town never asks which season it is, so replacing the
  * holidays means writing another object like this one and changing ACTIVE_THEME.
  */
 export type Theme = {
@@ -59,11 +71,9 @@ export type Theme = {
   greeting: string;
   /** Wide soft glows around landmarks. */
   halos: { x: number; y: number; z: number; size: number; color: [number, number, number]; strength: number }[];
-  /** Share of homes and garden trees that put decorations up. */
+  /** 0 or 1: whether the palms have lights on. */
   decorated: number;
-  /** Extra geometry drawn with each home, such as snow on its roof. */
-  homeOverlay(kind: HomeKind, features: HomeFeatures, detail: 'near' | 'far'): BufferGeometry | null;
   lampOverlay(): BufferGeometry | null;
-  /** Free-standing things the theme adds to the city. */
-  scene(streets: StreetPlan): SceneParts;
+  /** Free-standing things the theme adds, including whatever stands in the fountain. */
+  scene(plan: SquarePlan): SceneParts;
 };
