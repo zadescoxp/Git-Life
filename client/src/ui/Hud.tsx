@@ -1,4 +1,4 @@
-import { CASINO, PLACE } from '@commit-city/shared';
+import { PLACE } from '@commit-city/shared';
 import { useEffect, useRef } from 'react';
 import { ROSTER } from '../characters/roster';
 import { frameStats } from '../render/StatsProbe';
@@ -10,7 +10,9 @@ import { CAFE, HOTEL } from '../world/hotels';
 import { CAFE_AT, HOTEL_AT } from '../world/square';
 import { useLive } from '../state/live';
 import { Connection, Notice, Purse, SeatPanel } from './Casino';
+import { SIGN_IN, useAccount } from '../state/account';
 import { LookupForm, Receipt } from './Lookup';
+import { SignOut, WaysIn, YourChips } from './SignIn';
 
 export function Hud({ greeting }: { greeting: string }) {
   const started = useUi((s) => s.started);
@@ -39,17 +41,17 @@ export function Hud({ greeting }: { greeting: string }) {
 }
 
 function Welcome({ greeting }: { greeting: string }) {
-  const start = useUi((s) => s.start);
   const lookup = usePreview((s) => s.lookup);
   const clear = usePreview((s) => s.clear);
+  const { account, canSignIn } = useAccount();
   if (lookup.phase === 'found') {
     return (
       <section className="welcome candy">
         <div className="paper">
           <Receipt preview={lookup.preview} />
-          <p>These become yours once you can sign in with GitHub, which is the next thing being built. Until then everyone plays with {CASINO.practiceChips} practice chips.</p>
-          <button type="button" className="enter" onClick={start}>Walk in</button>
-          <button type="button" className="plain" onClick={clear}>Look up someone else</button>
+          <p>Is this you? Sign in with GitHub and these chips are yours to play with.</p>
+          {canSignIn && !account && <a className="enter" href={SIGN_IN}>Sign in with GitHub</a>}
+          <button type="button" className="plain" onClick={clear}>Back</button>
         </div>
       </section>
     );
@@ -58,10 +60,13 @@ function Welcome({ greeting }: { greeting: string }) {
     <section className="welcome candy">
       <div className="paper">
         <Title />
-        <p>{greeting}</p>
+        {!account && <p>{greeting}</p>}
         <Picker />
-        <button type="button" className="enter" onClick={start}>Play with {CASINO.practiceChips} practice chips</button>
-        <LookupForm />
+        {account ? <YourChips account={account} /> : <WaysIn />}
+        <details open={lookup.phase === 'asking' || lookup.phase === 'failed' || undefined}>
+          <summary>What is a username worth?</summary>
+          <LookupForm />
+        </details>
         <details>
           <summary>Controls</summary>
           <Controls />
@@ -222,6 +227,7 @@ const QUALITY_NOTES: Record<Quality, string> = {
 
 function Settings() {
   const { settingsOpen, quality, showStats, hour, setHour, setQuality, setShowStats, toggleSettings } = useUi();
+  const account = useAccount((s) => s.account);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (settingsOpen) panel.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
@@ -255,6 +261,7 @@ function Settings() {
         </label>
         <Controls />
         <button type="button" className="enter" onClick={() => toggleSettings(false)}>Back to the game</button>
+        {account && <SignOut />}
       </div>
     </div>
   );
