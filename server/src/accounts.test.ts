@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ECONOMY, type ClientMessage, type Me, type ServerMessage } from '@commit-city/shared';
+import { CASINO, ECONOMY, type ClientMessage, type Me, type ServerMessage } from '@commit-city/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Accounts } from './accounts';
 import { createApp, type AppOptions } from './app';
-import { HOUSE } from './casino/bank';
+import { HOUSE, type Reason } from './casino/bank';
 import { Room } from './casino/room';
 import { earnedChips, recount } from './chips';
 import { openLocal, openPostgres, type Db } from './db';
@@ -78,7 +78,7 @@ const databases: [string, () => Promise<Db>][] = [['the built-in database', () =
 if (process.env.TEST_DATABASE_URL) {
   databases.push(['a Postgres server', async () => {
     const db = await openPostgres(process.env.TEST_DATABASE_URL!, () => {});
-    await db.query('drop table if exists sessions, ledger, players');
+    await db.query('drop table if exists sessions, ledger, scores, players');
     return db;
   }]);
 }
@@ -180,6 +180,120 @@ describe.each(databases)('saved chips in %s', (_, make) => {
     await a.flush();
     expect(room.bank.total()).toBe(0);
     expect((await check(db))[id]!.chips).toBe(room.bank.balance(id));
+    await a.close();
+  }, 30_000);
+
+  it('pay the fare to the ship once, whatever happens to the server or the connection', async () => {
+    const { GANGWAY } = await import('@commit-city/shared');
+    const { fare, ticketHours } = CASINO.cruise;
+    let a = await start();
+    const id = await a.signIn(20, history({ [day(5)]: 40 }, 'cy'));
+    const chips = (await a.account(id))!.chips;
+    expect(chips).toBeGreaterThan(fare);
+    let room = new Room(() => now, a);
+    let p = visit(room, id);
+    expect((await p.arrived()).aboard).toBe(false);
+    const at = (z: number): ClientMessage => ({ t: 'move', at: { x: GANGWAY.x, y: 0, z, yaw: 0, speed: 0, grounded: true } });
+    p.send(at(GANGWAY.quay.z));
+    p.send({ t: 'board' });
+    expect(p.last('cruise')!.aboard).toBe(true);
+    // The server stops dead and starts again.
+    await a.flush();
+    now += 60_000;
+    a = await start();
+    room = new Room(() => now, a);
+    p = visit(room, id);
+    expect(await p.arrived()).toMatchObject({ aboard: true, chips: chips - fare });
+    now += 1000;
+    p.send(at(GANGWAY.deck.z));
+    p.send({ t: 'ashore' });
+    expect(p.last('cruise')!.aboard).toBe(false);
+    await a.flush();
+    a = await start();
+    room = new Room(() => now, a);
+    p = visit(room, id);
+    expect(await p.arrived()).toMatchObject({ aboard: false, chips: chips - fare });
+    // A ticket nobody used up runs out in the end.
+    room.bank.move(HOUSE, id, fare, 'slotWin', 'slot:0');
+    now += 1000;
+    p.send(at(GANGWAY.quay.z));
+    p.send({ t: 'board' });
+    expect(p.last('cruise')!.aboard).toBe(true);
+    await a.flush();
+    now += (ticketHours * 60 + 1) * 60_000;
+    expect((await visit(new Room(() => now, await start()), id).arrived()).aboard).toBe(false);
+    await check(db);
+    await a.close();
+  });
+
+  it('put players on the boards for what they really did, this week and ever', async () => {
+    const { dayStart, weekStart } = await import('@commit-city/shared');
+    expect(new Date(weekStart(NOW)).toISOString()).toBe('2026-12-21T00:00:00.000Z');
+    expect(weekStart(Date.parse('2026-12-20T23:59:59Z'))).toBe(Date.parse('2026-12-14T00:00:00Z'));
+    now = NOW + 7 * DAY;
+    const a = await start();
+    const [ola, pat] = [await a.signIn(30, history({ [day(9)]: 50 }, 'ola')), await a.signIn(31, history({}, 'pat'))];
+    let no = 0;
+    const move = (player: string, from: string, to: string, amount: number, reason: Reason, at = now) => a.record({ no: 90_000 + (no += 1), at, from, to, amount, reason, ref: 'x' }, player);
+    // Last week doesn't count, nor do gifts, fares, or chips that are only on a table.
+    move(ola, HOUSE, ola, 5000, 'slotWin', now - 8 * DAY);
+    move(ola, HOUSE, ola, 200, 'rescue');
+    move(ola, ola, HOUSE, 500, 'ticket');
+    move(ola, ola, 'table:vega', 100, 'buyIn');
+    move(ola, HOUSE, 'table:vega', 60, 'potWon');
+    move(ola, ola, HOUSE, 10, 'play');
+    move(pat, HOUSE, pat, 80, 'prize');
+    move(pat, pat, HOUSE, 90, 'spin');
+    a.scored(ola, 'claw', 900, now - 8 * DAY);
+    a.scored(ola, 'claw', 300, now);
+    a.scored(pat, 'claw', 650, now);
+    a.scored(pat, 'claw', 120, now);
+    a.scored(pat, 'tower', 0, now);
+    const boards = await a.leaders();
+    expect(boards.since).toBe('2026-12-28T00:00:00.000Z');
+    expect(boards.won).toContainEqual({ name: 'ola', value: 50 });
+    expect(boards.won.map((x) => x.name)).not.toContain('pat');
+    expect(boards.arcade.claw.week).toEqual([{ name: 'pat', value: 650 }, { name: 'ola', value: 300 }]);
+    expect(boards.arcade.claw.ever).toEqual([{ name: 'ola', value: 900 }, { name: 'pat', value: 650 }]);
+    expect(boards.arcade.tower.ever).toEqual([]);
+    const rich = boards.chips.find((x) => x.name === 'ola')!;
+    expect(rich.value).toBe((await a.account(ola))!.chips);
+    expect(boards.chips.map((x) => x.value)).toEqual(boards.chips.map((x) => x.value).sort((x, y) => y - x));
+    // What the arcade has paid today comes back with the player.
+    let prizes = -1;
+    await a.enter(pat, (x) => (prizes = x.prizesToday));
+    expect([prizes, dayStart(now)]).toEqual([80, Date.parse('2026-12-29T00:00:00Z')]);
+    await check(db);
+    await a.close();
+  });
+
+  it('put a game played in the room on the board, and a guest never', async () => {
+    const { arcadeSense, CABINETS, KEY, machineSpot, newGame } = await import('@commit-city/shared');
+    const a = await start();
+    const id = await a.signIn(33, history({}, 'quin'));
+    const room = new Room(() => now, a);
+    const people = [visit(room, id), visit(room, null)];
+    for (const p of people) {
+      await p.arrived();
+      const c = room.arcade.cabinets.find((x) => x.game === 'meteor' && !x.player)!;
+      p.send({ t: 'move', at: { ...machineSpot(CABINETS[c.id]!), y: 0, speed: 0, grounded: true } });
+      p.send({ t: 'cabinet', cabinet: c.id });
+      p.send({ t: 'start' });
+      const { no, seed } = c.run!;
+      const sim = newGame('meteor', seed);
+      expect([KEY.left, 0, KEY.right]).toContain(arcadeSense(sim, 1));
+      while (!sim.over) sim.step(0);
+      for (let to = 0; c.run; ) {
+        now += 500;
+        room.tick();
+        p.send({ t: 'keys', no, to: (to = Math.min(sim.tick, to + 30)), log: [] });
+      }
+      expect(p.last('scored')!.score).toBe(sim.score);
+      p.send({ t: 'leave' });
+    }
+    const boards = await a.leaders();
+    expect(boards.arcade.meteor.ever.map((x) => x.name)).toEqual(['quin']);
+    await check(db);
     await a.close();
   });
 
