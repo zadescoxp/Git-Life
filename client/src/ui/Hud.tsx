@@ -1,4 +1,4 @@
-import { PLACE } from '@commit-city/shared';
+import { halfBeam, PLACE, SHIP } from '@commit-city/shared';
 import { useEffect, useRef } from 'react';
 import { ROSTER } from '../characters/roster';
 import { frameStats } from '../render/StatsProbe';
@@ -11,6 +11,8 @@ import { CAFE_AT, HOTEL_AT } from '../world/square';
 import { useLive } from '../state/live';
 import { Connection, Notice, Purse, SeatPanel } from './Casino';
 import { SIGN_IN, useAccount } from '../state/account';
+import { GatePanel } from './Gate';
+import { LeadersButton, LeadersPanel } from './Leaders';
 import { LookupForm, Receipt } from './Lookup';
 import { SignOut, WaysIn, YourChips } from './SignIn';
 
@@ -27,8 +29,10 @@ export function Hud({ greeting }: { greeting: string }) {
           {!seated && <MiniMap />}
           {!seated && <Hands />}
           <SeatPanel />
+          <GatePanel />
           <Notice />
           <Connection />
+          <LeadersButton />
           <SettingsButton />
         </>
       ) : (
@@ -36,6 +40,7 @@ export function Hud({ greeting }: { greeting: string }) {
       )}
       {showStats && <Stats />}
       <Settings />
+      <LeadersPanel />
     </div>
   );
 }
@@ -131,6 +136,8 @@ function Controls() {
       <div><dt>Click</dt><dd>Throw a snowball (outside), or what you're holding</dd></div>
       <div><dt><kbd>E</kbd></dt><dd>Take a seat, get up, pick things up</dd></div>
       <div><dt><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></dt><dd>At a table: the buttons that show these keys</dd></div>
+      <div><dt><kbd>A</kbd><kbd>D</kbd><kbd>Space</kbd></dt><dd>At an arcade cabinet: left, right, drop. <kbd>Enter</kbd> pays for a go</dd></div>
+      <div><dt><kbd>B</kbd></dt><dd>Leaderboard</dd></div>
       <div><dt><kbd>F</kbd></dt><dd>Slap a sticker on it</dd></div>
       <div><dt><kbd>R</kbd></dt><dd>Fall over, get up</dd></div>
       <div><dt><kbd>T</kbd></dt><dd>Day or night</dd></div>
@@ -170,6 +177,12 @@ function PlaceSign() {
   );
 }
 
+const SHIP_OUTLINE = (() => {
+  const along = Array.from({ length: 20 }, (_, i) => -SHIP.bow + (i / 19) * (SHIP.bow + SHIP.stern));
+  const side = (s: number) => along.map((u) => `${SHIP.x + u} ${(SHIP.z + s * halfBeam(u)).toFixed(1)}`);
+  return `M ${[...side(1), ...side(-1).reverse()].join(' L ')} Z`;
+})();
+
 function MiniMap() {
   const me = useRef<SVGGElement>(null);
   useEffect(() => {
@@ -185,7 +198,7 @@ function MiniMap() {
   const { room, loop, round, edge } = PLACE;
   const block = (at: { x: number; z: number }, size: { hw: number; hz: number }) => <rect x={at.x - size.hz} y={at.z - size.hw} width={size.hz * 2} height={size.hw * 2} rx="2" className="map-building" />;
   return (
-    <svg className="map" viewBox="-88 -88 176 176" role="img" aria-label="Map of the square. The casino is in the middle, with the sea to the north.">
+    <svg className="map" viewBox="-88 -99 176 187" role="img" aria-label="Map of the square. The casino is in the middle, with the sea and the cruise ship to the north.">
       <circle r={edge} className="map-land" />
       <path d={`M ${-Math.sqrt(edge ** 2 - 67 ** 2)} -67 A ${edge} ${edge} 0 0 1 ${Math.sqrt(edge ** 2 - 67 ** 2)} -67 Z`} className="map-sea" />
       <g className="map-road">
@@ -196,6 +209,7 @@ function MiniMap() {
       {block(HOTEL_AT, HOTEL)}
       {block(CAFE_AT, CAFE)}
       <rect x={room.x - room.hx} y={room.z - room.hz} width={room.hx * 2} height={room.hz * 2} rx="3" className="map-casino" />
+      <path d={SHIP_OUTLINE} className="map-ship" />
       <path d={`M ${round.x} ${round.z - 9} l6 13 h-12 Z`} className="map-tree" />
       <g ref={me}><path d="M0 -8 L6 7 L0 3 L-6 7 Z" className="map-me" /></g>
     </svg>
