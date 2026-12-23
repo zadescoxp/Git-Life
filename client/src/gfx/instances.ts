@@ -50,6 +50,7 @@ export class InstanceSet {
   private items: Prepared[];
   private levels: Level[];
   private next: Int32Array[];
+  private casters: InstancedMesh[] = [];
 
   constructor(name: string, items: readonly InstanceItem[], levels: readonly InstanceLevel[], material: Material = cityMaterial) {
     this.group.name = name;
@@ -97,6 +98,7 @@ export class InstanceSet {
         mesh.matrixAutoUpdate = false;
         mesh.count = 0;
         mesh.visible = false;
+        if (mesh.castShadow) this.casters.push(mesh);
         this.group.add(mesh);
         return mesh;
       });
@@ -140,6 +142,11 @@ export class InstanceSet {
         mesh.visible = count > 0;
       }
     });
+  }
+
+  /** Turns shadows on or off for the parts that cast them at all. */
+  shadows(on: boolean) {
+    for (const mesh of this.casters) mesh.castShadow = on;
   }
 
   dispose() {
