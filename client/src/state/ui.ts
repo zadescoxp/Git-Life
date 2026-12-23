@@ -12,16 +12,17 @@ export type QualitySettings = {
   snowflakes: number;
   /** Multiplies every level-of-detail distance. */
   distance: number;
-  smoke: boolean;
+  /** Drops in the fountain. */
+  water: number;
 };
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { maxDpr: 1, msaa: 0, shadowSize: 1024, shadowRange: 26, snowflakes: 2500, distance: 0.5, smoke: false },
-  medium: { maxDpr: 1.25, msaa: 2, shadowSize: 1536, shadowRange: 36, snowflakes: 6000, distance: 0.75, smoke: true },
-  high: { maxDpr: 1.6, msaa: 4, shadowSize: 2048, shadowRange: 46, snowflakes: 12000, distance: 1, smoke: true },
+  low: { maxDpr: 1, msaa: 0, shadowSize: 1024, shadowRange: 26, snowflakes: 2500, distance: 0.5, water: 500 },
+  medium: { maxDpr: 1.25, msaa: 2, shadowSize: 1536, shadowRange: 36, snowflakes: 6000, distance: 0.75, water: 1000 },
+  high: { maxDpr: 1.6, msaa: 4, shadowSize: 2048, shadowRange: 46, snowflakes: 12000, distance: 1, water: 1600 },
 };
 
-const STORAGE_KEY = 'commit-city:settings';
+const STORAGE_KEY = 'commit-casino:settings';
 export type HourName = 'day' | 'night';
 type Saved = { quality: Quality; showStats: boolean; hour: HourName; character: CharacterId };
 
@@ -59,13 +60,10 @@ function guessQuality(): Quality {
   }
 }
 
-export type NearbyHome = { address: string; title: string; detail: string } | null;
-
 type UiState = Saved & {
   started: boolean;
   settingsOpen: boolean;
-  street: string;
-  nearby: NearbyHome;
+  place: string;
   /** What you could do with your hands right now. */
   hint: string | null;
   /** The next sticker on the roll. */
@@ -77,7 +75,7 @@ type UiState = Saved & {
   setCharacter(character: CharacterId): void;
   start(): void;
   toggleSettings(open?: boolean): void;
-  setPlace(street: string, nearby: NearbyHome): void;
+  setPlace(place: string): void;
   setHands(hint: string | null, sticker: number): void;
 };
 
@@ -94,8 +92,7 @@ export const useUi = create<UiState>((set, get) => {
     ...load(),
     started: false,
     settingsOpen: false,
-    street: 'Mainline Avenue',
-    nearby: null,
+    place: 'Comet Square',
     hint: null,
     sticker: 0,
     setQuality: (quality) => {
@@ -117,9 +114,8 @@ export const useUi = create<UiState>((set, get) => {
     },
     start: () => set({ started: true }),
     toggleSettings: (open) => set((s) => ({ settingsOpen: open ?? !s.settingsOpen })),
-    setPlace: (street, nearby) => {
-      const s = get();
-      if (s.street !== street || s.nearby?.address !== nearby?.address) set({ street, nearby });
+    setPlace: (place) => {
+      if (get().place !== place) set({ place });
     },
     setHands: (hint, sticker) => {
       if (get().hint !== hint || get().sticker !== sticker) set({ hint, sticker });
