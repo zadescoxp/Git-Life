@@ -17,7 +17,7 @@ const app = await createApp({
 });
 await app.listen({ port, host });
 
-console.log(`Commit City server: http://${host}:${port}`);
+console.log(`Commit Casino server: http://${host}:${port}`);
 if (!token) console.log('No GitHub token yet, so username lookup is off. See "Set up the GitHub lookup" in README.md.');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void app.close().then(() => process.exit(0)));
