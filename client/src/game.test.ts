@@ -1,11 +1,11 @@
-import { CASINO, doorZ, insideCasino, MACHINES, machineSpot, PLACE, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLES, TABLE, type PublicTable, type ServerMessage } from '@commit-city/shared';
+import { CASINO, doorZ, insideCasino, MACHINES, machineSpot, PLACE, POKER, POKER_TABLES, pokerSpot, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLES, TABLE, wayTo, type PublicTable, type ServerMessage } from '@commit-city/shared';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Matrix4, Vector3 } from 'three';
 import { symbolArea } from './casino/print';
 import { buildReel, REEL, restAngle } from './casino/reels';
 import { BONE } from './characters/skeleton';
 import { Passersby } from './mock/passersby';
-import { behind, Presence } from './net/presence';
+import { Presence } from './net/presence';
 import { Crowd } from './sim/crowd';
 import type { Intent } from './sim/input';
 import { CityPhysics } from './sim/physics';
@@ -19,7 +19,7 @@ import { buildScene } from './world/scene';
 import { SPAWN } from './world/square';
 
 const still: Intent = { forward: 0, strafe: 0, run: false, jump: false };
-const SEATS = [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...seatSpot(t, i) }))), ...MACHINES.map((m) => ({ name: `machine ${m.id + 1}`, ...machineSpot(m) }))];
+const SEATS = [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...seatSpot(t, i) }))), ...POKER_TABLES.flatMap((t) => POKER.angles.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...pokerSpot(t, i) }))), ...MACHINES.map((m) => ({ name: `machine ${m.id + 1}`, ...machineSpot(m) }))];
 
 let scene: SceneParts;
 beforeAll(() => {
@@ -57,10 +57,9 @@ describe('the casino', () => {
   it('leaves room to reach every seat from the door', async () => {
     const p = await CityPhysics.create(scene.colliders, SPAWN);
     for (const seat of SEATS) {
-      // Along the front of the room, then in beside the seat.
-      const side = behind(seat, 1.7);
+      // The way the computer players walk, on foot.
       p.teleport(0, doorZ - 3);
-      const steps = [{ x: seat.x * 0.75, z: doorZ - 5 }, side];
+      const steps = wayTo(seat);
       for (const at of steps) {
         const { arrived, state } = runTo(p, at.x, at.z, 9, 0.6);
         expect(arrived, `${seat.name} stopped at ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`).toBe(true);
@@ -342,8 +341,8 @@ describe('slot machines', () => {
 describe('the live game', () => {
   const table = (over: Partial<PublicTable> = {}): PublicTable => ({ id: 'comet', round: 1, phase: 'betting', left: 9000, seats: [null, null, null, null, null], dealer: { cards: [], total: 0 }, turn: null, ...over });
   const player = (id: string, bot = false) => ({ id, name: id, character: 'orbo' as const, bot, chips: 500, bet: 0, hands: [] });
-  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', saved: false, name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, machines: [{ id: 0, player: null, stops: [0, 0, 0] }] });
-  beforeEach(() => useLive.setState({ status: 'off', me: null, seat: null, people: {}, tables: {}, machines: {} }));
+  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', saved: false, name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, poker: [], machines: [{ id: 0, player: null, stops: [0, 0, 0] }] });
+  beforeEach(() => useLive.setState({ status: 'off', me: null, seat: null, people: {}, tables: {}, poker: {}, hole: null, machines: {} }));
 
   it('only sits you where the server says you are', () => {
     receive(welcome([table()]));
