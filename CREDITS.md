@@ -4,6 +4,8 @@
 
 All models, characters, stickers, textures, shaders and icons are made in code in this repository. No outside models, images or sounds are used.
 
+The square takes its layout ideas from the Place du Casino in Monte Carlo. The buildings, cars, machines and names are original, and nothing here is connected with or endorsed by the real places.
+
 ## Fonts
 
 | Asset | Author | Licence | Source |
@@ -30,4 +32,5 @@ All models, characters, stickers, textures, shaders and icons are made in code i
 | fastify | MIT |
 | @fastify/rate-limit | MIT |
 | @fastify/static | MIT |
+| @fastify/websocket | MIT |
 | tsx | MIT |
