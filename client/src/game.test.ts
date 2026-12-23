@@ -1,25 +1,29 @@
-import { avenueAngle, CITY, distanceToRoad, generatePlots, plotToWorld, worldToPlot, type PlayerState } from '@commit-city/shared';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { mockResidents, type Resident } from './mock/residents';
+import { CASINO, doorZ, insideCasino, MACHINES, machineSpot, PLACE, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLES, TABLE, type PublicTable, type ServerMessage } from '@commit-city/shared';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Matrix4, Vector3 } from 'three';
+import { symbolArea } from './casino/print';
+import { buildReel, REEL, restAngle } from './casino/reels';
+import { BONE } from './characters/skeleton';
+import { Passersby } from './mock/passersby';
+import { behind, Presence } from './net/presence';
+import { Crowd } from './sim/crowd';
 import type { Intent } from './sim/input';
 import { CityPhysics } from './sim/physics';
-import { Crowd } from './sim/crowd';
-import { angleDelta, LOCAL_ID, PlayerStore } from './state/players';
-import { MockTownsfolk } from './mock/townsfolk';
-import { isGift } from './toys/catalog';
+import { receive, useLive } from './state/live';
+import { LOCAL_ID, PlayerStore } from './state/players';
 import { christmasTheme } from './theme/christmas';
 import { plainTheme } from './theme/plain';
-import { DOORSTEP, plotShot } from './render/shots';
-import { buildScene, HOME_SETBACK, myHomeSets, type CityScene } from './world/scene';
+import type { SceneParts } from './theme/types';
+import { isGift } from './toys/catalog';
+import { buildScene } from './world/scene';
+import { SPAWN } from './world/square';
 
-const SPAWN: PlayerState = { x: 0.6, y: 0, z: 40, yaw: Math.PI, speed: 0, grounded: true };
 const still: Intent = { forward: 0, strafe: 0, run: false, jump: false };
+const SEATS = [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...seatSpot(t, i) }))), ...MACHINES.map((m) => ({ name: `machine ${m.id + 1}`, ...machineSpot(m) }))];
 
-let residents: Resident[];
-let scene: CityScene;
+let scene: SceneParts;
 beforeAll(() => {
-  residents = mockResidents();
-  scene = buildScene(residents, christmasTheme);
+  scene = buildScene(christmasTheme);
 });
 
 /** Holds "forward" towards a point until close or out of time. */
@@ -32,116 +36,85 @@ function runTo(p: CityPhysics, x: number, z: number, seconds: number, near = 0.8
   return { arrived: false, state: s };
 }
 
-describe('city plan', () => {
-  it('is the same every time', () => {
-    expect(generatePlots()).toEqual(generatePlots());
-    expect(generatePlots()).toHaveLength(144);
-  });
-
-  it('keeps plots off the roads and off each other', () => {
-    const plots = generatePlots();
-    for (const p of plots) {
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-        const c = plotToWorld(p, (sx * p.width) / 2, (sz * p.depth) / 2);
-        expect(distanceToRoad(c.x, c.z)).toBeGreaterThan(0.5);
-        for (const q of plots) {
-          if (q.id === p.id) continue;
-          const l = worldToPlot(q, c.x, c.z);
-          const inside = Math.abs(l.x) < q.width / 2 - 0.25 && Math.abs(l.z) < q.depth / 2 - 0.25;
-          expect(inside, `${p.address} overlaps ${q.address}`).toBe(false);
-        }
-      }
-    }
-  });
-
-  it('gives you one mud hut', () => {
-    const mine = residents.filter((r) => r.isMe);
-    expect(mine).toHaveLength(1);
-    expect(mine[0]!.tier).toBe('mudHut');
-  });
-});
-
-describe('your plot', () => {
-  it('shows one hut, or one tower of the height the server gave', () => {
-    const count = (floors: number | null) => Object.fromEntries(myHomeSets(scene, floors).map((s) => [s.name, s.items.length]));
-    expect(count(null)).toEqual({ 'mine-mudHut': 1 });
-    expect(count(17)).toEqual({ 'mine-towerBase': 1, 'mine-towerFloor': 17, 'mine-towerCrown': 1 });
-    const huts = residents.filter((r) => r.tier === 'mudHut').length;
-    expect(scene.sets.find((s) => s.name === 'home-mudHut')!.items).toHaveLength(huts - 1);
-  });
-
-  it('can be seen in full from the start screen, whatever the height', async () => {
-    const p = await CityPhysics.create(scene.colliders, SPAWN);
-    const { plot } = scene.mine;
-    for (const floors of [null, 10, 18, 26]) {
-      const { position, target } = plotShot(plot, floors, true, p);
-      const d = position.distanceTo(target);
-      const dir = position.clone().sub(target).normalize();
-      expect(p.clearDistance(target, dir, d), `${floors} floors`).toBeGreaterThan(d * 0.98);
-    }
-  });
-
-  it('gives you and the camera room outside your gate', async () => {
-    const at = plotToWorld(scene.mine.plot, DOORSTEP.x, DOORSTEP.z);
-    const p = await CityPhysics.create(scene.colliders, SPAWN);
-    p.teleport(at.x, at.z, scene.mine.plot.yaw);
-    let s = p.update(1 / 60, still, 0);
-    for (let i = 0; i < 60; i++) s = p.update(1 / 60, still, 0);
-    expect(Math.hypot(s.x - at.x, s.z - at.z)).toBeLessThan(0.1);
-    const yaw = scene.mine.plot.yaw;
-    expect(p.clearDistance({ x: s.x, y: 1.52, z: s.z }, { x: -Math.sin(yaw), y: 0.16, z: -Math.cos(yaw) }, 6.2)).toBeGreaterThan(5);
-  });
-});
-
 describe('themes', () => {
   it('leaves nothing seasonal behind when switched off', () => {
-    const plain = buildScene(residents, plainTheme);
+    const plain = buildScene(plainTheme);
     const names = plain.sets.map((s) => s.name).join(' ');
-    expect(names).not.toMatch(/tree|stall|arch|gift|snow|drift|canopy|crossing/);
+    expect(names).not.toMatch(/tree|stall|arch|gift|snow|drift|canopy|bauble/);
     expect(plain.sets.flatMap((s) => s.items).some((i) => i.decorated)).toBe(false);
   });
 });
 
+describe('the casino', () => {
+  it('can be walked into from where you start', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    p.teleport(SPAWN.x, SPAWN.z);
+    expect(runTo(p, 0, doorZ + 3, 6).arrived).toBe(true);
+    expect(runTo(p, 0, doorZ - 5, 4).arrived).toBe(true);
+    p.dispose();
+  });
+
+  it('leaves room to reach every seat from the door', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    for (const seat of SEATS) {
+      // Along the front of the room, then in beside the seat.
+      const side = behind(seat, 1.7);
+      p.teleport(0, doorZ - 3);
+      const steps = [{ x: seat.x * 0.75, z: doorZ - 5 }, side];
+      for (const at of steps) {
+        const { arrived, state } = runTo(p, at.x, at.z, 9, 0.6);
+        expect(arrived, `${seat.name} stopped at ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`).toBe(true);
+      }
+      const { state } = runTo(p, seat.x, seat.z, 1, 1.2);
+      expect(Math.hypot(state.x - seat.x, state.z - seat.z), seat.name).toBeLessThan(1.3);
+    }
+    p.dispose();
+  });
+
+  it('has walls that hold, from both sides', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    const { room } = PLACE;
+    for (let k = 0; k < 40; k++) {
+      const a = (k / 40) * Math.PI * 2;
+      // The doorway itself is the one way through.
+      const out = { x: room.x + Math.sin(a) * (room.hx + 12), z: room.z + Math.cos(a) * (room.hz + 12) };
+      const { x, z } = (p.teleport(room.x + Math.sin(a) * 6, room.z + Math.cos(a) * 5), runTo(p, out.x, out.z, 5, 0.1).state);
+      if (Math.abs(x) > PLACE.doorHalf + 0.5) expect(insideCasino(x, z), `left at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+    }
+    p.teleport(room.x + 8, doorZ + 2.5);
+    expect(insideCasino(runTo(p, room.x + 8, doorZ - 4, 3, 0.1).state.x, runTo(p, room.x + 8, doorZ - 4, 3, 0.1).state.z)).toBe(false);
+    p.dispose();
+  });
+
+  it('keeps the camera on your side of the wall', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    expect(p.clearDistance({ x: 9, y: 1.5, z: doorZ - 1.2 }, { x: 0, y: 0, z: 1 }, 6)).toBeLessThan(1.4);
+    expect(p.clearDistance({ x: SPAWN.x, y: 1.5, z: SPAWN.z }, { x: 0, y: 0.17, z: 0.985 }, 3.9)).toBeGreaterThan(3.8);
+    p.dispose();
+  });
+});
+
 describe('walking', () => {
-  it('opens every avenue from the edge to the square', async () => {
+  it('stops at the tree, the parked cars and the edge of the world', async () => {
     const p = await CityPhysics.create(scene.colliders, SPAWN);
-    for (let k = 0; k < CITY.avenueCount; k++) {
-      const a = avenueAngle(k);
-      p.teleport(Math.cos(a) * 150, Math.sin(a) * 150);
-      const { arrived, state } = runTo(p, Math.cos(a) * 21, Math.sin(a) * 21, 22);
-      expect(arrived, `avenue ${k} stopped at ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`).toBe(true);
-    }
+    p.teleport(PLACE.round.x, PLACE.round.z + 14);
+    const tree = runTo(p, PLACE.round.x, PLACE.round.z, 5, 0.1).state;
+    expect(Math.hypot(tree.x - PLACE.round.x, tree.z - PLACE.round.z)).toBeGreaterThan(5);
+    p.teleport(0, 60);
+    const edge = runTo(p, 0, 400, 8).state;
+    expect(Math.hypot(edge.x, edge.z)).toBeLessThanOrEqual(PLACE.edge + 0.01);
     p.dispose();
   });
 
-  it('lets you up the path to every fenced home', async () => {
+  it('goes all the way round the casino', async () => {
     const p = await CityPhysics.create(scene.colliders, SPAWN);
-    for (const { plot, tier } of residents) {
-      if (!tier || !['mudHut', 'cabin', 'smallHouse', 'largeHouse'].includes(tier)) continue;
-      const street = plotToWorld(plot, 0, plot.depth / 2 + 2);
-      const door = plotToWorld(plot, 0, HOME_SETBACK + 6.4);
-      p.teleport(street.x, street.z);
-      expect(runTo(p, door.x, door.z, 3).arrived, plot.address).toBe(true);
+    const { loop } = PLACE;
+    const [x, z] = [loop.hx - 3, loop.hz - 3];
+    p.teleport(loop.x, loop.z + loop.hz);
+    for (const [a, b] of [[x, z], [loop.hx, 0], [x, -z], [0, -loop.hz], [-x, -z], [-loop.hx, 0], [-x, z], [0, loop.hz]] as const) {
+      const { arrived, state } = runTo(p, loop.x + a, loop.z + b, 12, 1);
+      expect(arrived, `stopped at ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`).toBe(true);
     }
-    p.dispose();
-  });
-
-  it('stops at walls, the big tree and the edge of the world', async () => {
-    const p = await CityPhysics.create(scene.colliders, SPAWN);
-    p.teleport(0, 12);
-    const tree = runTo(p, 0, 0, 4, 0.1).state;
-    expect(Math.hypot(tree.x, tree.z)).toBeGreaterThan(3);
-
-    const block = residents.find((r) => r.tier === 'apartment')!;
-    const front = plotToWorld(block.plot, 3, 9);
-    const inside = plotToWorld(block.plot, 3, HOME_SETBACK);
-    p.teleport(front.x, front.z);
-    const wall = runTo(p, inside.x, inside.z, 3, 0.1).state;
-    expect(worldToPlot(block.plot, wall.x, wall.z).z).toBeGreaterThan(HOME_SETBACK + 5);
-
-    p.teleport(0, 150);
-    const edge = runTo(p, 0, 400, 5).state;
-    expect(Math.hypot(edge.x, edge.z)).toBeLessThanOrEqual(CITY.edgeRadius + 0.01);
     p.dispose();
   });
 
@@ -174,16 +147,6 @@ describe('walking', () => {
     }
     expect(Math.abs(end[0]! - end[1]!)).toBeLessThan(0.08);
   });
-
-  it('keeps the camera out of buildings', async () => {
-    const p = await CityPhysics.create(scene.colliders, SPAWN);
-    const block = residents.find((r) => r.tier === 'apartment')!;
-    const at = plotToWorld(block.plot, 3, HOME_SETBACK + 5.6);
-    const back = { x: -Math.sin(block.plot.yaw), y: 0, z: -Math.cos(block.plot.yaw) };
-    expect(p.clearDistance({ ...at, y: 1.4 }, back, 6)).toBeLessThan(0.6);
-    expect(p.clearDistance({ x: 0.6, y: 1.4, z: 40 }, { x: 0, y: 0.2, z: 1 }, 6)).toBe(6);
-    p.dispose();
-  });
 });
 
 /** A small world with one neighbour, stepped the way the game steps it. */
@@ -211,7 +174,7 @@ async function party(props: Parameters<typeof CityPhysics.create>[2] = []) {
 }
 
 describe('physics', () => {
-  it('leaves every stack in town standing until somebody touches it', async () => {
+  it('leaves every stack in the square standing until somebody touches it', async () => {
     const p = await CityPhysics.create(scene.colliders, SPAWN, scene.props, 1);
     // Wake everything, which is harsher than anything the game does.
     for (const prop of p.props.list) prop.body.wakeUp();
@@ -304,24 +267,24 @@ describe('physics', () => {
     physics.dispose();
   });
 
-  it('has townsfolk walk home and throw one back', async () => {
+  it('has passers-by walk back to where they were and throw one back', async () => {
     const { physics, store, crowd, tick } = await party();
-    const folk = new MockTownsfolk(physics, crowd);
+    const folk = new Passersby(physics, crowd);
     folk.start(store);
-    const s = store.entries.get('mock-1')!.state;
+    const s = store.entries.get('walker-1')!.state;
     const home = { x: s.x, z: s.z };
-    physics.teleport(home.x * 0.6, home.z * 0.6);
+    physics.teleport(home.x, home.z + 9);
     const step = () => {
       folk.update(1 / 60);
       store.ease(1 / 60, LOCAL_ID);
       tick();
     };
     for (let i = 0; i < 30; i++) step();
-    physics.knock('mock-1', { x: 6, y: 2, z: 0 });
+    physics.knock('walker-1', { x: 6, y: 2, z: 0 });
     let returned = false;
     for (let i = 0; i < 14 * 60; i++) {
       step();
-      returned ||= physics.props.list.some((x) => x.kind === 'snowball' && x.thrownBy === 'mock-1');
+      returned ||= physics.props.list.some((x) => x.kind === 'snowball' && x.thrownBy === 'walker-1');
     }
     expect(returned).toBe(true);
     expect(Math.hypot(s.x - home.x, s.z - home.z)).toBeLessThan(0.6);
@@ -329,7 +292,104 @@ describe('physics', () => {
   });
 });
 
-it('turns the short way round', () => {
-  expect(angleDelta(3, -3)).toBeCloseTo(Math.PI * 2 - 6);
-  expect(angleDelta(-3, 3)).toBeCloseTo(6 - Math.PI * 2);
+describe('sitting down', () => {
+  it('puts you on the stool with your hands at the table', async () => {
+    const { store, crowd, tick, physics } = await party();
+    const pal = store.entries.get('pal')!;
+    store.receive('pal', { ...pal.state, seat: STOOL_HEIGHT });
+    for (let i = 0; i < 90; i++) {
+      store.ease(1 / 60, LOCAL_ID);
+      tick();
+    }
+    const at = (b: number) => crowd.people.get('pal')!.pose.world[b]!.elements;
+    // The pal faces -Z, so the table is that way.
+    expect(at(BONE.hips)[13]!).toBeGreaterThan(STOOL_HEIGHT);
+    expect(at(BONE.hips)[13]!).toBeLessThan(STOOL_HEIGHT + 0.25);
+    for (const hand of [BONE.handL, BONE.handR]) {
+      expect(at(hand)[13]!).toBeGreaterThan(TABLE.height - 0.05);
+      expect(at(hand)[13]!).toBeLessThan(TABLE.height + 0.3);
+      expect(at(hand)[14]!).toBeLessThan(5.75);
+    }
+    // Nobody can be knocked off a stool.
+    physics.knock('pal', { x: 9, y: 3, z: 0 });
+    expect(physics.isDown('pal')).toBe(false);
+    physics.dispose();
+  });
+});
+
+describe('slot machines', () => {
+  it('come to rest showing the symbol the server chose', () => {
+    const v = new Vector3();
+    CASINO.slots.reels.forEach((strip, reel) => {
+      const uv = buildReel(reel).getAttribute('uv');
+      const pos = buildReel(reel).getAttribute('position');
+      const artOf = (face: number) => [uv.getX(face * 6), uv.getY(face * 6)].join();
+      strip.forEach((symbol, stop) => {
+        const turn = new Matrix4().makeRotationX(restAngle(stop));
+        let front = -1;
+        for (let face = 0; face < strip.length; face++) {
+          const mid = [0, 1, 2, 5].map((i) => v.fromBufferAttribute(pos, face * 6 + i).applyMatrix4(turn).clone()).reduce((a, b) => a.add(b)).divideScalar(4);
+          if (mid.z > REEL.radius * 0.95 && Math.abs(mid.y) < REEL.symbol * 0.2) front = face;
+        }
+        expect(strip[front], `reel ${reel}, stop ${stop}`).toBe(symbol);
+        expect(artOf(front)).toBe(artOf(strip.indexOf(symbol)));
+        expect(symbolArea(symbol)).toBeDefined();
+      });
+    });
+  });
+});
+
+describe('the live game', () => {
+  const table = (over: Partial<PublicTable> = {}): PublicTable => ({ id: 'comet', round: 1, phase: 'betting', left: 9000, seats: [null, null, null, null, null], dealer: { cards: [], total: 0 }, turn: null, ...over });
+  const player = (id: string, bot = false) => ({ id, name: id, character: 'orbo' as const, bot, chips: 500, bet: 0, hands: [] });
+  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, machines: [{ id: 0, player: null, stops: [0, 0, 0] }] });
+  beforeEach(() => useLive.setState({ status: 'off', me: null, seat: null, people: {}, tables: {}, machines: {} }));
+
+  it('only sits you where the server says you are', () => {
+    receive(welcome([table()]));
+    expect(useLive.getState().seat).toBeNull();
+    receive({ t: 'table', table: table({ seats: [null, null, player('me'), null, null] }) });
+    expect(useLive.getState().seat).toEqual({ kind: 'table', table: 'comet', seat: 2 });
+    receive({ t: 'table', table: table() });
+    expect(useLive.getState().seat).toBeNull();
+    receive({ t: 'machine', machine: { id: 0, player: player('me'), stops: [0, 0, 0] } });
+    expect(useLive.getState().seat).toEqual({ kind: 'machine', machine: 0 });
+  });
+
+  it('shows everyone else walking, sitting, and gone', () => {
+    const store = new PlayerStore();
+    const presence = new Presence(store);
+    const run = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        presence.update(1 / 60);
+        store.ease(1 / 60, LOCAL_ID);
+      }
+    };
+    const comet = TABLES[0]!;
+    receive(welcome([table({ seats: [player('bot-1', true), null, player('me'), null, null] })]));
+    run(0.1);
+    expect([...store.entries.keys()].sort()).toEqual(['ann', 'bot-1']);
+    expect(store.entries.get('bot-1')!.state.seat).toBe(STOOL_HEIGHT);
+
+    // A person takes a seat; a new bot walks in from the door to its own.
+    receive({ t: 'table', table: table({ seats: [player('bot-1', true), player('ann'), player('me'), player('bot-2', true), null] }) });
+    run(0.5);
+    expect(store.entries.get('ann')!.state.seat).toBe(STOOL_HEIGHT);
+    expect(store.entries.get('bot-2')!.state.seat).toBeUndefined();
+    expect(store.entries.get('bot-2')!.state.z).toBeGreaterThan(doorZ - 4);
+    run(14);
+    const at = seatSpot(comet, 3);
+    const { state } = store.entries.get('bot-2')!;
+    expect(state.seat).toBe(STOOL_HEIGHT);
+    expect(Math.hypot(state.x - at.x, state.z - at.z)).toBeLessThan(0.05);
+
+    // Bots walk out again. People who leave are gone at once.
+    receive({ t: 'table', table: table({ seats: [null, null, player('me'), null, null] }) });
+    receive({ t: 'gone', id: 'ann' });
+    run(0.2);
+    expect(store.entries.has('ann')).toBe(false);
+    expect(store.entries.has('bot-1')).toBe(true);
+    run(16);
+    expect(store.entries.size).toBe(0);
+  });
 });
