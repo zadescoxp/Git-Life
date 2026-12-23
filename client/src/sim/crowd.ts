@@ -3,7 +3,8 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BONE } from '../characters/skeleton';
 import { rigFor } from '../characters/roster';
 import { angleDelta, type PlayerEntry } from '../state/players';
-import { Cloth, Pose, type Motion } from './pose';
+import { Cloth } from './cloth';
+import { Pose, type Motion } from './pose';
 import type { Ragdoll } from './ragdoll';
 
 const UP = new Vector3(0, 1, 0);
@@ -47,7 +48,7 @@ export class Person {
   releaseRagdoll() {
     this.ragdoll?.dispose();
     this.ragdoll = null;
-    this.lying = this.pose.world.slice(0, BONE.coat).map((m) => {
+    this.lying = this.pose.world.slice(0, BONE.tailA).map((m) => {
       const at = { p: new Vector3(), q: new Quaternion() };
       m.decompose(at.p, at.q, s);
       return at;
@@ -55,7 +56,7 @@ export class Person {
     this.rising = 0;
   }
 
-  update({ state }: PlayerEntry, dt: number, alpha: number, wind: { x: number; z: number }, o: { carrying: boolean; posing: boolean }) {
+  update({ state }: PlayerEntry, dt: number, alpha: number, wind: { x: number; z: number }, o: { carrying: boolean; posing: boolean; far?: boolean }) {
     const m = this.motion;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     m.clock += dt;
@@ -63,7 +64,7 @@ export class Person {
 
     if (this.ragdoll) {
       this.ragdoll.write(this.pose.world, alpha);
-      this.cloth.step(this.pose.world, dt, m.clock, wind);
+      this.cloth.step(this.pose.world, dt, m.clock, wind, o.far ? 2 : 5);
       this.last.set(state.x, state.y, state.z);
       return;
     }
@@ -119,10 +120,10 @@ export class Person {
       });
       if (k >= 1) this.lying = null;
     }
-    this.cloth.step(this.pose.world, dt, m.clock, wind);
+    this.cloth.step(this.pose.world, dt, m.clock, wind, o.far ? 2 : 5);
   }
 
-  /** Writes 41 bones, 3 texels each, ready for the shader. */
+  /** Writes every bone, 3 texels each, ready for the shader. */
   write(out: Float32Array, row: number, width: number) {
     const { pivot } = this.pose.rig;
     this.pose.world.forEach((bone, i) => {
