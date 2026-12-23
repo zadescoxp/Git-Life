@@ -1,4 +1,4 @@
-import { cleanUsername, LOOKUP_ERRORS, type LookupErrorCode, type LookupFailure, type PlotPreview } from '@commit-city/shared';
+import { cleanUsername, LOOKUP_ERRORS, type LookupErrorCode, type LookupFailure, type ChipPreview } from '@commit-city/shared';
 import { create } from 'zustand';
 
 /** `offline` is the client's own: the server never answered. */
@@ -7,26 +7,20 @@ export type LookupProblem = LookupErrorCode | 'offline';
 export type Lookup =
   | { phase: 'idle' }
   | { phase: 'asking'; name: string }
-  | { phase: 'found'; preview: PlotPreview }
+  | { phase: 'found'; preview: ChipPreview }
   | { phase: 'failed'; name: string; problem: LookupProblem; retryAfter?: number };
-
-/** What to stand on the plot while looking at it. */
-export type PlotView = 'hut' | 'tower';
 
 type PreviewState = {
   lookup: Lookup;
-  view: PlotView;
   ask(typed: string): Promise<void>;
-  setView(view: PlotView): void;
   clear(): void;
 };
 
-const NAME_KEY = 'commit-city:username';
+const NAME_KEY = 'commit-casino:username';
 let current: AbortController | null = null;
 
 export const usePreview = create<PreviewState>((set) => ({
   lookup: { phase: 'idle' },
-  view: 'hut',
   async ask(typed) {
     current?.abort();
     const name = cleanUsername(typed);
@@ -36,25 +30,24 @@ export const usePreview = create<PreviewState>((set) => ({
     }
     const mine = new AbortController();
     current = mine;
-    set({ lookup: { phase: 'asking', name }, view: 'hut' });
+    set({ lookup: { phase: 'asking', name } });
     const lookup = await fetchPreview(name, mine.signal);
     // Only the latest question gets to answer.
     if (mine.signal.aborted) return;
     if (lookup.phase === 'found') rememberName(lookup.preview.username);
     set({ lookup });
   },
-  setView: (view) => set({ view }),
   clear: () => {
     current?.abort();
-    set({ lookup: { phase: 'idle' }, view: 'hut' });
+    set({ lookup: { phase: 'idle' } });
   },
 }));
 
 async function fetchPreview(name: string, signal: AbortSignal): Promise<Lookup> {
   try {
     const response = await fetch(`/api/preview/${encodeURIComponent(name)}`, { signal });
-    const body = (await response.json()) as PlotPreview | LookupFailure;
-    if (response.ok && 'coins' in body) return { phase: 'found', preview: body };
+    const body = (await response.json()) as ChipPreview | LookupFailure;
+    if (response.ok && 'chips' in body) return { phase: 'found', preview: body };
     const problem = 'error' in body && LOOKUP_ERRORS.includes(body.error) ? body.error : 'offline';
     return { phase: 'failed', name, problem, retryAfter: 'error' in body ? body.retryAfter : undefined };
   } catch {
@@ -62,7 +55,7 @@ async function fetchPreview(name: string, signal: AbortSignal): Promise<Lookup> 
   }
 }
 
-/** Fills in the box next time. Only the name is kept: coins always come from the server. */
+/** Fills in the box next time. Only the name is kept: chips always come from the server. */
 function rememberName(name: string) {
   try {
     localStorage.setItem(NAME_KEY, name);
