@@ -1,4 +1,4 @@
-import { CASINO, DECK, TABLES, type Card, type SlotSymbol } from '@commit-city/shared';
+import { CASINO, DECK, POKER, POKER_TABLES, TABLES, type Card, type SlotSymbol } from '@commit-city/shared';
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, type BufferGeometry } from 'three';
 import { INK, oval, shape, star, text, type G } from '../characters/art';
 
@@ -15,6 +15,9 @@ export const AREA = {
   back: { x: 0, y: CARD.h * 4, w: CARD.w, h: CARD.h },
   /** Three tables' worth of felt, each with its own name and limits. */
   felt: TABLES.map((_, i) => ({ x: 2064 + (i % 2) * 1008, y: Math.floor(i / 2) * 664, w: 1000, h: 656 })),
+  poker: { x: 3072, y: 1546, w: 1000, h: 500 },
+  pokerName: POKER_TABLES.map((_, i) => ({ x: 2064 + i * 330, y: 1690, w: 320, h: 104 })),
+  button: { x: 1640, y: 880, w: 200, h: 200 },
   symbols: { x: 200, y: CARD.h * 4, w: SYMBOL, h: SYMBOL },
   pays: { x: 0, y: 1120, w: 700, h: 560 },
   topper: { x: 720, y: 1120, w: 700, h: 250 },
@@ -31,6 +34,11 @@ const SUIT = { S: INK, H: '#d8202f', D: '#d8202f', C: INK } as const;
 export function cardShift(card: Card): [number, number] {
   const i = DECK.indexOf(card);
   return [((i % 13) * CARD.w) / W, (-Math.floor(i / 13) * CARD.h) / H];
+}
+
+export function cardArea(card: Card): Area {
+  const i = DECK.indexOf(card);
+  return { x: (i % 13) * CARD.w, y: Math.floor(i / 13) * CARD.h, ...CARD };
 }
 
 /** Points a flat rectangle's corners (0 to 1) at an area of the sheet. */
@@ -349,6 +357,50 @@ function paintFelt(g: G, index: number, { w }: Area) {
   }
 }
 
+/** The whole oval of a poker table, seen from above with the dealer at the top. */
+function paintPoker(g: G, { w, h }: Area) {
+  const [px, pz] = [w / (POKER.hx * 2), h / (POKER.hz * 2)];
+  const gold = '#ffd27a';
+  g.fillStyle = '#13406b';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = '#0c2c50';
+  g.globalAlpha = 0.35;
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 20; j++) if ((i + j) % 2 === 0) g.fillRect(i * 25, j * 25, 25, 25);
+  g.globalAlpha = 1;
+  g.save();
+  g.translate(w / 2, h / 2);
+  g.strokeStyle = gold;
+  for (const [out, width] of [[0.6, 5], [0.57, 2]] as const) {
+    g.lineWidth = width;
+    g.beginPath();
+    g.ellipse(0, 0, POKER.hx * out * px, POKER.hz * out * pz, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+  // Places for the five shared cards.
+  for (let i = -2; i <= 2; i++) rounded(g, i * 0.225 * px - 0.107 * px, -0.12 * pz - 0.147 * pz, 0.214 * px, 0.294 * pz, 9, undefined, ['#ffffff66', 3]);
+  g.scale(1, -1);
+  text(g, "TEXAS HOLD'EM", 0, 0.4 * pz, 33, gold);
+  for (const x of [-1, 1]) star(g, x * 0.71 * px, 0.12 * pz, 22, gold, 4, 0.4);
+  g.restore();
+}
+
+function paintButton(g: G, { w }: Area) {
+  g.fillStyle = '#fff6e8';
+  g.fillRect(0, 0, w, w);
+  g.save();
+  g.translate(w / 2, w / 2);
+  g.scale(1, -1);
+  g.strokeStyle = '#c01f3c';
+  g.lineWidth = 12;
+  g.beginPath();
+  g.arc(0, 0, 84, 0, Math.PI * 2);
+  g.stroke();
+  text(g, 'DEALER', 0, -4, 38, INK);
+  star(g, 0, 40, 14, '#c01f3c');
+  star(g, 0, -46, 14, '#c01f3c');
+  g.restore();
+}
+
 function paintPays(g: G, { w, h }: Area) {
   g.fillStyle = '#241a5e';
   g.fillRect(0, 0, w, h);
@@ -479,6 +531,9 @@ export function paintPrint(): CanvasTexture {
     centred(a, 0.92, SYMBOL_ART[s]);
   }
   AREA.felt.forEach((a, i) => placed(a, (c) => paintFelt(c, i, a)));
+  placed(AREA.poker, (c) => paintPoker(c, AREA.poker));
+  placed(AREA.button, (c) => paintButton(c, AREA.button));
+  AREA.pokerName.forEach((a, i) => placed(a, (c) => sign(c, a, POKER_TABLES[i]!.name.toUpperCase(), 62, POKER_TABLES[i]!.saved ? '#8c1233' : '#1f6f63', '#ffe04a', INK)));
   placed(AREA.pays, (c) => paintPays(c, AREA.pays));
   placed(AREA.topper, (c) => sign(c, AREA.topper, 'ROCKET REELS', 78, '#c01f3c', '#ffe04a', INK));
   placed(AREA.belly, (c) => sign(c, AREA.belly, 'LUCKY 7', 100, '#1fa59a', '#fff6e8', INK));
