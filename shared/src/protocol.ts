@@ -31,11 +31,48 @@ export type PublicTable = {
   turn: { seat: number; hand: number; no: number; options: Action[] } | null;
 };
 
+export const MOVES = ['fold', 'check', 'call', 'raise'] as const;
+export type Move = (typeof MOVES)[number];
+export type PokerPhase = 'waiting' | 'dealing' | 'playing' | 'street' | 'showdown';
+export type PublicPokerSeat = {
+  id: string;
+  name: string;
+  character: CharacterId;
+  bot: boolean;
+  /** Chips on the table that aren't in the pot. */
+  stack: number;
+  /** Put in since the last shared card. */
+  bet: number;
+  /** Face-down cards are null. Their owner hears what they are in a message of their own. */
+  cards: (Card | null)[];
+  folded: boolean;
+  /** The last thing they did in this hand. */
+  said: string | null;
+  won: number;
+  /** What they turned over at the end. */
+  best: string | null;
+};
+export type PublicPoker = {
+  id: string;
+  hand: number;
+  phase: PokerPhase;
+  /** Milliseconds until the phase or the turn runs out. */
+  left: number;
+  /** The seat with the dealer button, or -1. */
+  button: number;
+  seats: (PublicPokerSeat | null)[];
+  board: Card[];
+  /** Everything put in during this hand. */
+  pot: number;
+  /** `call` is what it costs to stay in. Raises go from `min` to `max`, counted as the whole bet; both are 0 when there is no raising. */
+  turn: { seat: number; no: number; call: number; min: number; max: number } | null;
+};
+
 export type PublicPerson = { id: string; name: string; character: CharacterId; bot: boolean; at: PlayerState };
 export type PublicMachine = { id: number; player: { id: string; name: string; character: CharacterId; bot: boolean } | null; stops: number[] };
 
 export type Refusal =
-  | 'tooFar' | 'taken' | 'notSeated' | 'notNow' | 'badBet' | 'notEnoughChips' | 'notYourTurn' | 'notAllowed' | 'tooFast' | 'full' | 'stillHaveChips' | 'rescueLater' | 'notSaving';
+  | 'tooFar' | 'taken' | 'notSeated' | 'notNow' | 'badBet' | 'notEnoughChips' | 'notYourTurn' | 'notAllowed' | 'tooFast' | 'full' | 'stillHaveChips' | 'rescueLater' | 'notSaving' | 'signInFirst' | 'practiceOnly' | 'badBuyIn';
 
 export type ClientMessage =
   | { t: 'hello'; token: string | null; character: CharacterId }
@@ -46,16 +83,22 @@ export type ClientMessage =
   | { t: 'leave' }
   | { t: 'bet'; amount: number }
   | { t: 'act'; no: number; action: Action }
+  /** Puts chips on a poker table, in front of you. */
+  | { t: 'buyIn'; amount: number }
+  | { t: 'play'; no: number; move: Move; to: number }
   | { t: 'spin'; bet: number }
   | { t: 'refill' };
 
 export type ServerMessage =
   /** `token` is a guest's way back to their practice chips. Signed-in players don't need one. */
-  | { t: 'welcome'; id: string; token: string | null; saved: boolean; name: string; chips: number; people: PublicPerson[]; tables: PublicTable[]; machines: PublicMachine[] }
+  | { t: 'welcome'; id: string; token: string | null; saved: boolean; name: string; chips: number; people: PublicPerson[]; tables: PublicTable[]; poker: PublicPoker[]; machines: PublicMachine[] }
   | { t: 'person'; person: PublicPerson }
   | { t: 'gone'; id: string }
   | { t: 'moves'; list: [id: string, x: number, y: number, z: number, yaw: number, speed: number, grounded: 0 | 1][] }
   | { t: 'table'; table: PublicTable }
+  | { t: 'poker'; table: PublicPoker }
+  /** Your own two cards. Nobody else is ever sent this. */
+  | { t: 'hole'; table: string; hand: number; cards: Card[] }
   | { t: 'machine'; machine: PublicMachine }
   | { t: 'chips'; chips: number }
   | { t: 'spun'; machine: number; id: string; bet: number; stops: number[]; line: SlotSymbol[]; paid: number }
@@ -99,6 +142,10 @@ export function readClientMessage(raw: string): ClientMessage | null {
       return whole(m.amount, 0, 1e9) ? { t: 'bet', amount: m.amount } : null;
     case 'act':
       return whole(m.no, 0, Number.MAX_SAFE_INTEGER) && oneOf(ACTIONS, m.action) ? { t: 'act', no: m.no, action: m.action } : null;
+    case 'buyIn':
+      return whole(m.amount, 1, 1e9) ? { t: 'buyIn', amount: m.amount } : null;
+    case 'play':
+      return whole(m.no, 0, Number.MAX_SAFE_INTEGER) && oneOf(MOVES, m.move) && whole(m.to, 0, 1e9) ? { t: 'play', no: m.no, move: m.move, to: m.to } : null;
     case 'spin':
       return whole(m.bet, 1, 1e9) ? { t: 'spin', bet: m.bet } : null;
     case 'leave':
