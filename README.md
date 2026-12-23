@@ -4,7 +4,7 @@ A live casino in the browser, on a square inspired by Monte Carlo, at Christmas,
 
 Chips are only a score inside the game. They cost nothing, can't be bought, and can't be turned into money.
 
-What works now: walk round the square, look at the cars, go into The Grand Commit, and play blackjack and slot machines live with other people and with bots. Sign in with GitHub and your commits become chips that are saved. Without signing in you play with 500 practice chips, which are not kept. Poker, arcade games and leaderboards come next.
+What works now: walk round the square, look at the cars, go into The Grand Commit, and play Texas Hold'em, blackjack and slot machines live with other people and with bots. Sign in with GitHub and your commits become chips that are saved. Without signing in you play with 500 practice chips, which are not kept. Arcade games and leaderboards come next.
 
 ## Run it
 
@@ -26,17 +26,24 @@ Signing in works in the demo too. It takes you to a made-up GitHub page where yo
 
 ### Set up GitHub sign-in
 
-GitHub needs to know about your copy of the game before it lets anyone sign in to it. This takes a few minutes, once.
+To play with your own commits, GitHub needs to know about your copy of the game. This takes a few minutes, once. One command walks you through it:
+
+```bash
+npm run setup
+```
+
+It gives you the GitHub page to open, asks for the two values that page shows you, and saves them in `.env`. Then start the game with `npm run dev` instead of `npm run demo`, and open http://localhost:5173. Use `localhost`, not `127.0.0.1`.
+
+```bash
+npm run dev
+```
+
+To do the same by hand:
 
 1. On GitHub, open Settings, Developer settings, OAuth Apps, and choose New OAuth App: https://github.com/settings/applications/new
 2. Name it what you like. For Homepage URL use `http://localhost:5173`, and for Authorization callback URL use `http://localhost:5173/api/auth/callback`.
 3. Copy `.env.example` to `.env`. Paste the Client ID after `COMMIT_CITY_GITHUB_CLIENT_ID=`.
 4. Choose Generate a new client secret, and paste it after `COMMIT_CITY_GITHUB_CLIENT_SECRET=`. Treat it like a password: never share it or commit it.
-5. Start the game and open http://localhost:5173. Use `localhost`, not `127.0.0.1`.
-
-```bash
-npm run dev
-```
 
 The game asks GitHub for no permissions, so it sees only what is public. The access GitHub hands over is used once, to count, then thrown away.
 
@@ -71,19 +78,21 @@ npm run build && npm start
 
 At a blackjack table: Enter bets, H hits, J stands, K doubles, L splits.
 
+At a poker table: H folds, J checks or calls, K bets or raises by the amount on the slider.
+
 Useful addresses: `?quality=low`, `medium` or `high` picks a graphics level, and `?theme=plain` shows the square with Christmas switched off.
 
 ## The rules, and who enforces them
 
 The server shuffles, deals, spins and pays. The browser only sends wishes ("sit here", "bet 50", "hit") and shows the answers, so changing the page changes nothing. In particular:
 
-- The dealer's hidden card is never sent before it is turned over.
+- The dealer's hidden card is never sent before it is turned over. At poker, your two cards are sent to you alone.
 - Bets are checked against the table's limits and your chips, and taken at once. There are no bets after the deal.
 - Every decision carries a number, so a late or repeated message can't act twice.
 - You have to walk to a table to sit at it, and the server refuses speeds nobody can walk.
 - Every chip that moves is written to a ledger with two sides, which always adds up to zero.
 - Typing a username never gives anyone its chips. Only signing in on GitHub as that person does.
-- Saved chips can't be bet while they can't be written down, and a bet caught by a server crash goes back to its owner.
+- Saved chips can't be bet while they can't be written down, and a bet caught by a server crash goes back to its owner. A poker hand that was cut off counts as never played.
 - Cards and reels use the operating system's secure random numbers.
 
 | Blackjack | |
@@ -94,6 +103,19 @@ The server shuffles, deals, spins and pays. The browser only sends wishes ("sit 
 | Double | Any first two cards |
 | Split | Up to four hands; split aces get one card each |
 | Tables | Comet 10 to 100, Eclipse 50 to 500, Nova 100 to 1,000 |
+
+| Texas Hold'em | |
+|---|---|
+| Orion | Practice chips. Blinds 5 and 10, buy in with 200 to 1,000 |
+| Vega | Saved chips. Blinds 5 and 10, buy in with 200 to 1,000 |
+| Lyra | Saved chips. Blinds 25 and 50, buy in with 1,000 to 5,000 |
+| Betting | No limit, in steps of 5. A raise is at least as big as the last one |
+| All in | You can only win from each player as much as you put in; the rest goes to a side pot |
+| Time | 22 seconds a turn, then you check or fold. After two in a row you lose your seat |
+| Leaving | Folds your hand and gives you back what is in front of you |
+| House | Takes nothing. The pot goes to the winners |
+
+Practice chips are free, so they never share a poker table with saved ones. Otherwise anyone could lose free chips to a friend on purpose. People with several real GitHub accounts could still do that between them.
 
 The slot machines give back 95.65% of what is bet, on average over a very long time.
 
@@ -117,10 +139,12 @@ The server remembers each answer for 6 hours, in memory, and limits how often on
 | Path | What it holds |
 |---|---|
 | `shared/src/casino.ts` | Every house rule, bet, payout and timer |
+| `shared/src/poker.ts` | Which poker hand beats which |
 | `shared/src/economy.ts` | How commits turn into chips |
 | `shared/src/place.ts` | Where the walls, tables, seats and machines are, for client and server alike |
 | `shared/src/protocol.ts` | Every message between browser and server |
-| `server/src/casino/` | The live room: ledger, shoe, blackjack, slots and bots |
+| `server/src/casino/` | The live room: ledger, shoe, blackjack, poker, slots and bots |
+| `server/src/setup.ts` | `npm run setup`, which connects the game to GitHub |
 | `server/src/signin.ts` | Signing in with GitHub, and the session cookie |
 | `server/src/accounts.ts` | Saved players, their chips and the ledger on disk |
 | `server/src/db.ts` | The database: a folder on this computer, or Postgres |
