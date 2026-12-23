@@ -1,4 +1,4 @@
-import { insideCasino, MACHINES, placeName, POKER_TABLES, TABLE, TABLES, STOOL_HEIGHT, type PlayerState } from '@commit-city/shared';
+import { CABINETS, CASINO, GAME_NAMES, GANGWAY, indoors, MACHINES, placeName, POKER_TABLES, TABLE, TABLES, STOOL_HEIGHT, type ClientMessage, type PlayerState } from '@commit-city/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
@@ -11,6 +11,7 @@ import { doors } from '../sim/doors';
 import { input, type Intent } from '../sim/input';
 import type { CityPhysics } from '../sim/physics';
 import { useLive, type Seat } from '../state/live';
+import { SCREEN_AT } from '../world/arcade';
 import { angleDelta, LOCAL_ID, players } from '../state/players';
 import { stickers } from '../state/stickers';
 import { useUi } from '../state/ui';
@@ -44,6 +45,16 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
     input.look.yaw = spot.yaw;
   }), [physics]);
 
+  // So does the server decide who is on the ship.
+  useEffect(() => useLive.subscribe(({ aboard }, before) => {
+    if (aboard === before.aboard) return;
+    physics.settle();
+    physics.aboard = aboard;
+    const [at, yaw] = aboard ? [GANGWAY.deck, Math.PI] : [GANGWAY.quay, 0];
+    physics.teleport(at.x, at.z, yaw);
+    input.look.yaw = yaw;
+  }), [physics]);
+
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     cityUniforms.uTime.value += dt;
@@ -56,9 +67,13 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
       physics.update(dt, STILL, input.look.yaw);
       players.set(LOCAL_ID, { ...spotOf(seat), y: 0, speed: 0, grounded: true, seat: STOOL_HEIGHT });
     } else {
-      if (intent.grab && offer && !physics.held && !physics.flopped) {
+      if (intent.grab && useLive.getState().asking) {
         intent.grab = false;
-        connection.send(offer.seat.kind === 'machine' ? { t: 'machine', machine: offer.seat.machine } : { t: 'sit', table: offer.seat.table, seat: offer.seat.seat });
+        useLive.setState({ asking: null });
+      } else if (intent.grab && offer && !physics.held && !physics.flopped) {
+        intent.grab = false;
+        if (offer.gate) useLive.setState({ asking: offer.gate });
+        else connection.send(take(offer.seat));
       }
       const me = physics.update(dt, intent, input.look.yaw);
       players.set(LOCAL_ID, me);
@@ -74,10 +89,10 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
       slow.current = 0.2;
       const me = players.entries.get(LOCAL_ID)!.state;
       useUi.getState().setPlace(placeName(me.x, me.z));
-      const next = seat || physics.flopped ? null : nearestSeat(me);
+      const next = seat || physics.flopped ? null : gateBy(me) ?? nearestSeat(me);
       // Every seat at a table has the same label, so compare the seats themselves.
       const offer = useLive.getState().offer;
-      if (next?.label !== offer?.label || JSON.stringify(next?.seat) !== JSON.stringify(offer?.seat)) useLive.setState({ offer: next });
+      if (next?.label !== offer?.label || JSON.stringify(next?.seat) !== JSON.stringify(offer?.seat)) useLive.setState({ offer: next, ...(next?.gate ? {} : { asking: null }) });
       useUi.getState().setHands(seat ? null : next && !physics.held ? next.label : physics.hint(), stickers.next);
     }
   }, FRAME.simulate);
@@ -86,12 +101,24 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
   return null;
 }
 
+type Offer = ReturnType<typeof useLive.getState>['offer'];
+const take = (seat: Seat): ClientMessage =>
+  seat.kind === 'machine' ? { t: 'machine', machine: seat.machine } : seat.kind === 'arcade' ? { t: 'cabinet', cabinet: seat.cabinet } : { t: 'sit', table: seat.table, seat: seat.seat };
+
+/** The ship's gate, when you are standing at it. */
+function gateBy(me: PlayerState): Offer {
+  const { aboard, status } = useLive.getState();
+  const at = aboard ? GANGWAY.deck : GANGWAY.quay;
+  if (status !== 'on' || Math.hypot(me.x - at.x, me.z - at.z) > 2.2) return null;
+  return aboard ? { gate: 'ashore', label: 'Go ashore' } : { gate: 'board', label: `Board the ship, ${CASINO.cruise.fare} chips` };
+}
+
 /** The closest free seat you could take from here. */
-function nearestSeat(me: PlayerState): { seat: Seat; label: string } | null {
-  if (!insideCasino(me.x, me.z)) return null;
-  const { tables, poker, machines, status } = useLive.getState();
+function nearestSeat(me: PlayerState): Offer {
+  if (!indoors(me.x, me.z)) return null;
+  const { tables, poker, machines, cabinets, status } = useLive.getState();
   if (status !== 'on') return null;
-  let best: { seat: Seat; label: string } | null = null;
+  let best: Offer = null;
   let reach = SIT_REACH;
   const consider = (seat: Seat, label: string) => {
     const at = spotOf(seat);
@@ -101,6 +128,7 @@ function nearestSeat(me: PlayerState): { seat: Seat; label: string } | null {
   for (const t of TABLES) tables[t.id]?.seats.forEach((s, i) => !s && consider({ kind: 'table', table: t.id, seat: i }, `Sit at ${t.name}, blackjack ${t.min} to ${t.max}`));
   for (const t of POKER_TABLES) poker[t.id]?.seats.forEach((s, i) => !s && consider({ kind: 'poker', table: t.id, seat: i }, `Sit at ${t.name}, poker with ${t.saved ? 'saved' : 'practice'} chips, blinds ${t.small} and ${t.big}`));
   for (const m of MACHINES) if (machines[m.id] && !machines[m.id]!.player) consider({ kind: 'machine', machine: m.id }, `Play slot machine ${m.id + 1}`);
+  for (const c of CABINETS) if (cabinets[c.id] && !cabinets[c.id]!.player) consider({ kind: 'arcade', cabinet: c.id }, `Play ${GAME_NAMES[c.game]}, ${CASINO.arcade.price} chips a go`);
   return best;
 }
 
@@ -124,6 +152,11 @@ function seatedView(seat: Seat, wide: boolean, position: Vector3, target: Vector
     position.set(at.x - fx * away, 2.22 + back * 0.5, at.z - fz * away);
     const table = TABLES.find((t) => t.id === seat.table)!;
     target.set(at.x + (table.x - at.x) * 0.46, TABLE.height, at.z + (table.z - at.z) * 0.46);
+  } else if (seat.kind === 'arcade') {
+    // The whole screen, above the panel.
+    const away = -0.38 - back * 1.9 - (wide ? 0 : 0.7);
+    position.set(at.x + fx * away, SCREEN_AT.y + 0.12 + back * 0.4, at.z + fz * away);
+    target.set(at.x + fx * 1.2, SCREEN_AT.y - 0.2, at.z + fz * 1.2);
   } else {
     const away = 0.34 + back * 2.1 + (wide ? 0 : 0.6);
     position.set(at.x - fx * away, 1.6 + back * 0.6, at.z - fz * away);
@@ -176,7 +209,7 @@ function useTheCamera(physics: CityPhysics) {
     const cp = Math.cos(rig.pitch);
     rig.dir.set(-Math.sin(rig.yaw) * cp, Math.sin(rig.pitch), -Math.cos(rig.yaw) * cp);
     // On the start screen the camera comes in close, to show off whoever you picked. Indoors it stays closer too.
-    const wanted = started ? Math.min(look.distance, insideCasino(me.x, me.z) ? 4.8 : 12) : 3.9;
+    const wanted = started ? Math.min(look.distance, indoors(me.x, me.z) ? 4.8 : 12) : 3.9;
     const clear = physics.clearDistance(rig.focus, rig.dir, wanted);
     // Pull in at once so a wall never cuts across the view; ease back out.
     rig.reach = clear < rig.reach ? clear : rig.reach + (clear - rig.reach) * smoothed(4, dt);
