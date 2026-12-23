@@ -12,6 +12,13 @@ export class LookupError extends Error {
   }
 }
 
+/** Signing in stopped for a reason of its own. */
+export class SignInProblem extends Error {
+  constructor(readonly code: 'cancelled' | 'expired', detail: string) {
+    super(detail);
+  }
+}
+
 export const STATUS: Record<LookupErrorCode, number> = {
   badName: 400,
   notFound: 404,
