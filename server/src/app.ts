@@ -1,4 +1,4 @@
-import { cleanUsername, type LookupFailure } from '@commit-city/shared';
+import { cleanUsername, type Leaders, type LookupFailure } from '@commit-city/shared';
 import rateLimit from '@fastify/rate-limit';
 import serveFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
@@ -91,6 +91,18 @@ export async function createApp({ source, accounts, signIn, publicUrl, files, lo
   app.addHook('onClose', async () => {
     beats.forEach(clearInterval);
     await accounts.close();
+  });
+
+  // Everyone sees the same boards, so they are only worked out now and then.
+  let boards: { at: number; leaders: Promise<Leaders> } | null = null;
+  app.get('/api/leaders', { config: { rateLimit: { max: 60, timeWindow: 60_000 } } }, async (_request, reply) => {
+    if (!boards || Date.now() - boards.at > 5_000) {
+      const mine = { at: Date.now(), leaders: accounts.leaders() };
+      boards = mine;
+      mine.leaders.catch(() => boards === mine && (boards = null));
+    }
+    reply.header('cache-control', 'no-store');
+    return boards.leaders;
   });
 
   app.get('/api/health', () => ({ ok: true }));
