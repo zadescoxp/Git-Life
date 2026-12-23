@@ -316,7 +316,7 @@ export class Blackjack {
         const back = h.result === 'bust' || h.result === 'lose' ? 0 : h.bet;
         h.paid = back + winnings;
         if (back > 0) this.o.bank.move(this.account, seat!.id, back, 'betBack', this.ref());
-        else this.o.bank.move(this.account, HOUSE, h.bet, 'bet', this.ref());
+        else this.o.bank.move(this.account, HOUSE, h.bet, 'bet', this.ref(), seat!.id);
         if (winnings > 0) this.o.bank.move(HOUSE, seat!.id, winnings, 'win', this.ref());
       }
       if (seat) seat.bet = 0;
