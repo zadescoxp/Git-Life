@@ -109,10 +109,10 @@ function seatedView(seat: Seat, wide: boolean, position: Vector3, target: Vector
   const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
   const { yaw, pitch, back } = input.glance;
   if (seat.kind === 'table') {
-    const away = 0.1 + back * 2.6 + (wide ? 0 : 0.6);
-    position.set(at.x - fx * away, 2.12 + back * 0.6, at.z - fz * away);
+    const away = 0.25 + back * 2.4 + (wide ? 0 : 0.6);
+    position.set(at.x - fx * away, 2.22 + back * 0.5, at.z - fz * away);
     const table = TABLES.find((t) => t.id === seat.table)!;
-    target.set(at.x + (table.x - at.x) * 0.68, TABLE.height, at.z + (table.z - at.z) * 0.68);
+    target.set(at.x + (table.x - at.x) * 0.46, TABLE.height, at.z + (table.z - at.z) * 0.46);
   } else {
     const away = 0.34 + back * 2.1 + (wide ? 0 : 0.6);
     position.set(at.x - fx * away, 1.6 + back * 0.6, at.z - fz * away);
