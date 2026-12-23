@@ -16,16 +16,16 @@ export function earnedChips(counted: number): number {
  * Commits can be backdated to any day. Days before the account existed or after today can't be
  * real, so they are dropped, with a day's slack each way for time zones.
  */
-export function believableDays(history: GitHubHistory, now: number): number[] {
+export function believableDays(history: GitHubHistory, now: number): [date: string, count: number][] {
   const first = isoDay(Date.parse(history.createdAt) - DAY);
   const last = isoDay(now + DAY);
-  return [...history.days].filter(([date]) => date >= first && date <= last).map(([, count]) => count);
+  return [...history.days].filter(([date]) => date >= first && date <= last);
 }
 
 export function previewFor(history: GitHubHistory, now: number): ChipPreview {
   const days = believableDays(history, now);
-  const contributions = days.reduce((sum, n) => sum + n, 0);
-  const counted = days.reduce((sum, n) => sum + Math.min(n, starting.maxPerDay), 0);
+  const contributions = days.reduce((sum, [, n]) => sum + n, 0);
+  const counted = countDays(days);
   const earned = earnedChips(counted);
   return {
     username: history.login,
@@ -33,6 +33,25 @@ export function previewFor(history: GitHubHistory, now: number): ChipPreview {
     contributions,
     counted,
     chips: { welcome: starting.welcomeChips, earned, total: starting.welcomeChips + earned },
+  };
+}
+
+const countDays = (days: [string, number][]) => days.reduce((sum, [, n]) => sum + Math.min(n, starting.maxPerDay), 0);
+
+/** Days up to and including `to` are settled: they were worth `count`, and nothing can add to them. */
+export type Settled = { to: string; count: number };
+
+/** Counts a returning player's commits. Days already settled keep the count they had. */
+export function recount(history: GitHubHistory, settled: Settled | null, now: number): { contributions: number; counted: number; settled: Settled } {
+  const days = believableDays(history, now);
+  const open = days.filter(([date]) => !settled || date > settled.to);
+  const before = settled?.count ?? 0;
+  const latest = isoDay(now - ECONOMY.lateDays * DAY);
+  const to = settled && settled.to > latest ? settled.to : latest;
+  return {
+    contributions: days.reduce((sum, [, n]) => sum + n, 0),
+    counted: before + countDays(open),
+    settled: { to, count: before + countDays(open.filter(([date]) => date <= to)) },
   };
 }
 
