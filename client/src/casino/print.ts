@@ -1,10 +1,10 @@
-import { CASINO, DECK, POKER, POKER_TABLES, TABLES, type Card, type SlotSymbol } from '@commit-city/shared';
+import { CASINO, DECK, GAME_NAMES, GAMES, POKER, POKER_TABLES, SHIP, TABLES, type Card, type GameId, type SlotSymbol } from '@commit-city/shared';
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, type BufferGeometry } from 'three';
 import { INK, oval, shape, star, text, type G } from '../characters/art';
 
 /** Everything the casino has printed: cards, reel symbols, table felt and signs, on one sheet. */
 const W = 4096;
-const H = 2048;
+const H = 3072;
 type Area = { x: number; y: number; w: number; h: number };
 const CARD = { w: 156, h: 218 };
 const SYMBOL = 200;
@@ -13,10 +13,10 @@ export const SYMBOLS = Object.keys(CASINO.slots.pays) as SlotSymbol[];
 export const AREA = {
   card: { x: 0, y: 0, w: CARD.w, h: CARD.h },
   back: { x: 0, y: CARD.h * 4, w: CARD.w, h: CARD.h },
-  /** Three tables' worth of felt, each with its own name and limits. */
-  felt: TABLES.map((_, i) => ({ x: 2064 + (i % 2) * 1008, y: Math.floor(i / 2) * 664, w: 1000, h: 656 })),
+  /** A felt for every blackjack table, each with its own name and limits. */
+  felt: TABLES.map((_, i) => (i < 3 ? { x: 2064 + (i % 2) * 1008, y: Math.floor(i / 2) * 664, w: 1000, h: 656 } : { x: (i - 3) * 1008, y: 2056, w: 1000, h: 656 })),
   poker: { x: 3072, y: 1546, w: 1000, h: 500 },
-  pokerName: POKER_TABLES.map((_, i) => ({ x: 2064 + i * 330, y: 1690, w: 320, h: 104 })),
+  pokerName: POKER_TABLES.map((_, i) => ({ x: 2064 + (i % 3) * 330, y: 1690 + Math.floor(i / 3) * 112, w: 320, h: 104 })),
   button: { x: 1640, y: 880, w: 200, h: 200 },
   symbols: { x: 200, y: CARD.h * 4, w: SYMBOL, h: SYMBOL },
   pays: { x: 0, y: 1120, w: 700, h: 560 },
@@ -26,6 +26,12 @@ export const AREA = {
   poster: [0, 1].map((i) => ({ x: 3072 + i * 420, y: 940, w: 400, h: 600 })),
   belly: { x: 720, y: 1390, w: 700, h: 300 },
   sign: { x: 2064, y: 1340, w: 980, h: 330 },
+  /** What goes on the arcade cabinets: the lit name on top, and the picture down the sides. */
+  marquee: GAMES.map((_, i) => ({ x: 2024 + i * 690, y: 2056, w: 680, h: 170 })),
+  side: GAMES.map((_, i) => ({ x: 2024 + i * 410, y: 2240, w: 400, h: 600 })),
+  ticket: { x: 3260, y: 2240, w: 640, h: 420 },
+  hull: { x: 0, y: 2720, w: 1400, h: 170 },
+  shipBar: { x: 0, y: 2898, w: 700, h: 170 },
 } as const satisfies Record<string, Area | Area[]>;
 
 const SUIT = { S: INK, H: '#d8202f', D: '#d8202f', C: INK } as const;
@@ -312,13 +318,13 @@ function arcText(g: G, words: string, cx: number, cy: number, r: number, size: n
 
 /** The felt covers local x -1.62..1.62 and z -0.42..1.704. The arc's middle is the table's middle. */
 export const FELT = { x: 1.62, back: -0.42, front: 1.704 } as const;
-const FELTS = [['#0f7a5c', '#0a5a48'], ['#8c1233', '#650b2a'], ['#33209a', '#22146e']] as const;
+const FELTS = [['#0f7a5c', '#0a5a48'], ['#8c1233', '#650b2a'], ['#33209a', '#22146e'], ['#0d6a86', '#094a63'], ['#4d1256', '#360a40']] as const;
 
 function paintFelt(g: G, index: number, { w }: Area) {
   const table = TABLES[index]!;
   const px = w / (FELT.x * 2);
   const [cx, cy] = [w / 2, -FELT.back * px];
-  const [color, dark] = FELTS[index]!;
+  const [color, dark] = FELTS[index % FELTS.length]!;
   const gold = '#ffd27a';
   g.fillStyle = color;
   g.fillRect(0, 0, w, 700);
@@ -495,6 +501,134 @@ function paintRules(g: G, { w, h }: Area) {
   g.restore();
 }
 
+const CABINET_ART: Record<GameId, { back: [string, string]; face: string; block: string }> = {
+  tower: { back: ['#e0312f', '#7a1236'], face: '#ffe04a', block: '#1c1838' },
+  meteor: { back: ['#7a4fe0', '#12103a'], face: '#fff6e8', block: '#e0312f' },
+  claw: { back: ['#1fa59a', '#0b3f6b'], face: '#ffe04a', block: '#7a1236' },
+};
+
+function parcel(g: G, x: number, y: number, w: number, h: number, paper: string, ribbon: string) {
+  rounded(g, x, y, w, h, 4, paper, [INK, 6]);
+  g.fillStyle = ribbon;
+  g.fillRect(x + w / 2 - w * 0.07, y + 3, w * 0.14, h - 6);
+}
+
+function rock(g: G, x: number, y: number, r: number) {
+  // Three streaks behind it, then the rock.
+  for (const [o, c] of [[-0.5, '#ff8a2a'], [0, '#ffe04a'], [0.5, '#ff5a9a']] as const) {
+    g.strokeStyle = c;
+    g.lineWidth = r * 0.42;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x + o * r, y - o * r);
+    g.lineTo(x + o * r + r * 2.6, y - o * r - r * 2.6);
+    g.stroke();
+  }
+  oval(g, x, y, r + 6, r + 6, INK);
+  oval(g, x, y, r, r, '#b9a4d8');
+  oval(g, x - r * 0.3, y - r * 0.25, r * 0.26, r * 0.22, '#7d6aa6');
+  oval(g, x + r * 0.32, y + r * 0.3, r * 0.2, r * 0.17, '#7d6aa6');
+}
+
+function grabber(g: G, x: number, y: number, r: number) {
+  g.lineJoin = g.lineCap = 'round';
+  for (const [line, width] of [[INK, 26], ['#dfe6ff', 13]] as const) {
+    g.strokeStyle = line;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x, y);
+    for (const s of [-1, 1]) {
+      g.moveTo(x, y);
+      g.lineTo(x + s * r, y + r * 0.7);
+      g.lineTo(x + s * r * 0.45, y + r * 1.7);
+    }
+    g.stroke();
+  }
+  oval(g, x, y, r * 0.42, r * 0.42, INK);
+  oval(g, x, y, r * 0.28, r * 0.28, '#e0312f');
+}
+
+function shades(g: G, w: number, h: number, [from, to]: [string, string], bands: number) {
+  g.fillStyle = to;
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < bands; i++) {
+    g.fillStyle = from;
+    g.globalAlpha = 1 - i / bands;
+    g.fillRect(0, (i * h) / bands, w, h / bands + 1);
+  }
+  g.globalAlpha = 1;
+}
+
+/** The lit name over an arcade cabinet. */
+function paintMarquee(g: G, game: GameId, { w, h }: Area) {
+  const { back, face, block } = CABINET_ART[game];
+  shades(g, w, h, back, 7);
+  for (let i = 0; i < 26; i++) star(g, (i * 157) % w, (i * 71) % h, 3 + (i % 3) * 2, '#ffffff88', 4, 0.3);
+  g.save();
+  g.translate(w / 2, h / 2 + 6);
+  g.scale(1, -1);
+  const name = GAME_NAMES[game].toUpperCase();
+  for (let i = 9; i > 0; i--) text(g, name, i, -i, 82, block);
+  text(g, name, 0, 0, 82, face);
+  g.restore();
+  rounded(g, 5, 5, w - 10, h - 10, 12, undefined, [INK, 10]);
+}
+
+function paintSide(g: G, game: GameId, { w, h }: Area) {
+  shades(g, w, h, CABINET_ART[game].back, 10);
+  for (let i = 0; i < 40; i++) star(g, (i * 157) % w, (i * 97) % h, 4 + (i % 3) * 3, '#ffffff66', 4, 0.3);
+  if (game === 'tower') {
+    const papers = ['#1f8f63', '#ffc233', '#3a78e8', '#ff7fae', '#7a4fe0', '#fff3dc'];
+    papers.forEach((c, i) => parcel(g, 80 + ((i * 53) % 46) + i * 7, 490 - i * 74, 250 - i * 27, 74, c, i % 2 ? '#e0312f' : '#fff6e8'));
+  } else if (game === 'meteor') {
+    rock(g, 120, 190, 54);
+    rock(g, 265, 330, 36);
+    rock(g, 90, 420, 24);
+    shape(g, [[200, 420], [255, 545], [200, 515], [145, 545]], INK);
+    shape(g, [[200, 440], [240, 528], [200, 503], [160, 528]], '#ffe04a');
+    shape(g, [[180, 545], [220, 545], [200, 596]], '#ff8a2a');
+  } else {
+    grabber(g, 200, 210, 82);
+    star(g, 200, 372, 84, INK);
+    star(g, 200, 372, 66, '#ffc233');
+    for (const x of [165, 235]) oval(g, x, 364, 7, 11, INK);
+    for (const [x, c] of [[75, '#ff7fae'], [325, '#3fd0d8']] as const) {
+      oval(g, x, 520, 58, 58, INK);
+      oval(g, x, 520, 50, 50, c);
+      for (const s of [-1, 1]) oval(g, x + s * 17, 508, 6, 9, INK);
+    }
+  }
+  rounded(g, 5, 5, w - 10, h - 10, 8, undefined, [INK, 10]);
+}
+
+function paintTicket(g: G, { w, h }: Area) {
+  g.fillStyle = '#fff3dc';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = '#0d6a86';
+  g.fillRect(0, 0, w, 128);
+  rounded(g, 10, 10, w - 20, h - 20, 16, undefined, ['#c01f3c', 10]);
+  g.save();
+  g.translate(w / 2, 0);
+  g.scale(1, -1);
+  text(g, SHIP.name.toUpperCase(), 0, -72, 46, '#ffe04a');
+  text(g, `${CASINO.cruise.fare} CHIPS`, 0, -206, 84, '#c01f3c');
+  text(g, 'one ticket, all night', 0, -288, 38, INK, '"Overpass Variable", sans-serif');
+  text(g, 'It ends when you go ashore', 0, -344, 34, INK, '"Overpass Variable", sans-serif');
+  g.restore();
+}
+
+/** The name along the bow. The rest of it is the colour of the hull. */
+function paintHull(g: G, { w, h }: Area) {
+  g.fillStyle = '#fff6e8';
+  g.fillRect(0, 0, w, h);
+  g.save();
+  g.translate(w / 2, h / 2 + 8);
+  g.scale(1, -1);
+  text(g, SHIP.name.toUpperCase(), 0, 0, 104, '#0b3f6b');
+  g.restore();
+}
+
 export function paintPrint(): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -539,6 +673,13 @@ export function paintPrint(): CanvasTexture {
   placed(AREA.belly, (c) => sign(c, AREA.belly, 'LUCKY 7', 100, '#1fa59a', '#fff6e8', INK));
   placed(AREA.bar, (c) => sign(c, AREA.bar, 'ZERO-G BAR', 92, '#241a5e', '#ff9ac4', '#7a1c5a'));
   placed(AREA.sign, (c) => sign(c, AREA.sign, 'CAFÉ SATELLITE', 96, '#1f8f63', '#fff6e8', INK));
+  GAMES.forEach((game, i) => {
+    placed(AREA.marquee[i]!, (c) => paintMarquee(c, game, AREA.marquee[i]!));
+    placed(AREA.side[i]!, (c) => paintSide(c, game, AREA.side[i]!));
+  });
+  placed(AREA.ticket, (c) => paintTicket(c, AREA.ticket));
+  placed(AREA.hull, (c) => paintHull(c, AREA.hull));
+  placed(AREA.shipBar, (c) => sign(c, AREA.shipBar, 'THE BILGE', 84, '#0b4f63', '#ffe04a', INK));
   placed(AREA.rules, (c) => paintRules(c, AREA.rules));
   AREA.poster.forEach((a, i) => placed(a, (c) => paintPoster(c, i, a)));
   const t = new CanvasTexture(canvas);
