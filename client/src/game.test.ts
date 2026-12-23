@@ -1,6 +1,7 @@
-import { CASINO, doorZ, insideCasino, MACHINES, machineSpot, PLACE, POKER, POKER_TABLES, pokerSpot, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLES, TABLE, wayTo, type PublicTable, type ServerMessage } from '@commit-city/shared';
+import { arcadeSense, CABINETS, CASINO, doorOf, doorZ, GANGWAY, inSalon, insideCasino, MACHINES, machineSpot, newGame, onCruise, PLACE, POKER, POKER_TABLES, pokerSpot, Replay, SEAT_ANGLES, seatSpot, SHIP, STOOL_HEIGHT, TABLES, TABLE, wayTo, type PublicTable, type ServerMessage } from '@commit-city/shared';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Matrix4, Vector3 } from 'three';
+import { arcade } from './arcade/live';
 import { symbolArea } from './casino/print';
 import { buildReel, REEL, restAngle } from './casino/reels';
 import { BONE } from './characters/skeleton';
@@ -19,7 +20,7 @@ import { buildScene } from './world/scene';
 import { SPAWN } from './world/square';
 
 const still: Intent = { forward: 0, strafe: 0, run: false, jump: false };
-const SEATS = [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...seatSpot(t, i) }))), ...POKER_TABLES.flatMap((t) => POKER.angles.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...pokerSpot(t, i) }))), ...MACHINES.map((m) => ({ name: `machine ${m.id + 1}`, ...machineSpot(m) }))];
+const SEATS = [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...seatSpot(t, i) }))), ...POKER_TABLES.flatMap((t) => POKER.angles.map((_, i) => ({ name: `${t.name} seat ${i + 1}`, ...pokerSpot(t, i) }))), ...MACHINES.map((m) => ({ name: `machine ${m.id + 1}`, ...machineSpot(m) })), ...CABINETS.map((c) => ({ name: `cabinet ${c.id + 1}`, ...machineSpot(c) }))];
 
 let scene: SceneParts;
 beforeAll(() => {
@@ -58,7 +59,9 @@ describe('the casino', () => {
     const p = await CityPhysics.create(scene.colliders, SPAWN);
     for (const seat of SEATS) {
       // The way the computer players walk, on foot.
-      p.teleport(0, doorZ - 3);
+      const { inside } = doorOf(seat);
+      p.aboard = onCruise(seat.x, seat.z);
+      p.teleport(inside.x, inside.z - (p.aboard ? 0 : 2.4));
       const steps = wayTo(seat);
       for (const at of steps) {
         const { arrived, state } = runTo(p, at.x, at.z, 9, 0.6);
@@ -89,6 +92,55 @@ describe('the casino', () => {
     const p = await CityPhysics.create(scene.colliders, SPAWN);
     expect(p.clearDistance({ x: 9, y: 1.5, z: doorZ - 1.2 }, { x: 0, y: 0, z: 1 }, 6)).toBeLessThan(1.4);
     expect(p.clearDistance({ x: SPAWN.x, y: 1.5, z: SPAWN.z }, { x: 0, y: 0.17, z: 0.985 }, 3.9)).toBeGreaterThan(3.8);
+    p.dispose();
+  });
+});
+
+describe('the ship', () => {
+  const along = (p: CityPhysics, points: readonly (readonly [number, number])[]) => {
+    for (const [x, z] of points) {
+      const { arrived, state } = runTo(p, x, z, 14, 0.6);
+      expect(arrived, `on the way to ${x}, ${z} stopped at ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`).toBe(true);
+    }
+  };
+
+  it('can be reached on foot, up to the gate, and not past it', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    p.teleport(0, -60.4);
+    along(p, [[GANGWAY.quay.x, GANGWAY.quay.z]]);
+    // Running and jumping at the railing all along the terrace gets nobody across.
+    for (const x of [-30, 5, 18, GANGWAY.x, 26, 40]) {
+      p.teleport(x, -62.5);
+      for (let i = 0; i < 240; i++) {
+        const s = p.update(1 / 60, { ...still, forward: 1, run: true, jump: i % 30 < 15 }, Math.PI);
+        expect(onCruise(s.x, s.z), `over the railing at ${x}`).toBe(false);
+      }
+    }
+    p.dispose();
+  });
+
+  it('lets you walk from the gangway into the salon and right round the deck', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    p.aboard = true;
+    p.teleport(GANGWAY.deck.x, GANGWAY.deck.z, Math.PI);
+    along(p, [[SHIP.x, SHIP.z + 9.6], [SHIP.x, SHIP.z + 5]]);
+    expect(inSalon(p.update(1 / 60, still, 0).x, SHIP.z + 5)).toBe(true);
+    along(p, [[SHIP.x, SHIP.z + 9.7], [SHIP.x - 21, SHIP.z + 9.2], [SHIP.x - 30, SHIP.z + 3], [SHIP.x - 30, SHIP.z - 3], [SHIP.x - 21, SHIP.z - 9.2], [SHIP.x + 21, SHIP.z - 9.4], [SHIP.x + 31.4, SHIP.z], [SHIP.x + 21, SHIP.z + 9.4], [SHIP.x, SHIP.z + 9.7], [GANGWAY.deck.x, GANGWAY.deck.z]]);
+    p.dispose();
+  });
+
+  it('never lets you over the side', async () => {
+    const p = await CityPhysics.create(scene.colliders, SPAWN);
+    p.aboard = true;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      p.teleport(SHIP.x + (k % 2 ? 21 : -23), SHIP.z);
+      for (let i = 0; i < 200; i++) {
+        const s = p.update(1 / 60, { ...still, forward: 1, run: true, jump: i % 30 < 15 }, a);
+        // The same test the server makes.
+        expect(onCruise(s.x, s.z)).toBe(true);
+      }
+    }
     p.dispose();
   });
 });
@@ -341,8 +393,8 @@ describe('slot machines', () => {
 describe('the live game', () => {
   const table = (over: Partial<PublicTable> = {}): PublicTable => ({ id: 'comet', round: 1, phase: 'betting', left: 9000, seats: [null, null, null, null, null], dealer: { cards: [], total: 0 }, turn: null, ...over });
   const player = (id: string, bot = false) => ({ id, name: id, character: 'orbo' as const, bot, chips: 500, bet: 0, hands: [] });
-  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', saved: false, name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, poker: [], machines: [{ id: 0, player: null, stops: [0, 0, 0] }] });
-  beforeEach(() => useLive.setState({ status: 'off', me: null, seat: null, people: {}, tables: {}, poker: {}, hole: null, machines: {} }));
+  const welcome = (tables: PublicTable[]): ServerMessage => ({ t: 'welcome', id: 'me', token: 'x', saved: false, name: 'Guest 1', chips: 500, people: [{ id: 'ann', name: 'ann', character: 'lumi', bot: false, at: { x: 3, y: 0, z: 3, yaw: 0, speed: 0, grounded: true } }], tables, poker: [], machines: [{ id: 0, player: null, stops: [0, 0, 0] }], aboard: false, cabinets: [{ id: 0, player: null, run: null, last: null }] });
+  beforeEach(() => useLive.setState({ status: 'off', me: null, seat: null, people: {}, tables: {}, poker: {}, hole: null, machines: {}, cabinets: {}, aboard: false, asking: null, scored: null }));
 
   it('only sits you where the server says you are', () => {
     receive(welcome([table()]));
@@ -353,6 +405,44 @@ describe('the live game', () => {
     expect(useLive.getState().seat).toBeNull();
     receive({ t: 'machine', machine: { id: 0, player: player('me'), stops: [0, 0, 0] } });
     expect(useLive.getState().seat).toEqual({ kind: 'machine', machine: 0 });
+    receive({ t: 'machine', machine: { id: 0, player: null, stops: [0, 0, 0] } });
+    receive({ t: 'cabinet', cabinet: { id: 0, player: player('me'), run: null, last: null } });
+    expect(useLive.getState().seat).toEqual({ kind: 'arcade', cabinet: 0 });
+  });
+
+  it('puts you on the ship only when the server says so', () => {
+    receive(welcome([table()]));
+    useLive.setState({ asking: 'board' });
+    receive({ t: 'cruise', aboard: true });
+    expect(useLive.getState()).toMatchObject({ aboard: true, asking: null });
+    receive({ t: 'cruise', aboard: false });
+    expect(useLive.getState().aboard).toBe(false);
+  });
+
+  it('plays somebody else\'s arcade game move for move', () => {
+    const stop = arcade.listen();
+    const real = new Replay(newGame('tower', 77));
+    receive(welcome([table()]));
+    receive({ t: 'cabinet', cabinet: { id: 0, player: player('ann'), run: { no: 5, seed: 77, to: 0, log: [] }, last: null } });
+    for (let to = 18; !real.sim.over; to += 18) {
+      const log: number[] = [];
+      while (real.sim.tick < to && !real.sim.over) {
+        const keys = arcadeSense(real.sim, 0.3);
+        const change = keys === real.keys ? [] : [real.sim.tick, keys];
+        log.push(...change);
+        real.run(real.sim.tick + 1, change);
+      }
+      receive({ t: 'keys', cabinet: 0, no: 5, to: real.sim.tick, log });
+      for (let i = 0; i < 18; i++) arcade.update(0, 1 / 60);
+    }
+    for (let i = 0; i < 120; i++) arcade.update(0, 1 / 60);
+    expect(real.sim.score).toBeGreaterThan(0);
+    expect(arcade.screens[0]!.replay.sim).toMatchObject({ score: real.sim.score, tick: real.sim.tick, over: true });
+    // Then it goes back to showing itself off.
+    receive({ t: 'cabinet', cabinet: { id: 0, player: null, run: null, last: null } });
+    for (let i = 0; i < 300; i++) arcade.update(0, 1 / 60);
+    expect(arcade.screens[0]!.no).toBeNull();
+    stop();
   });
 
   it('shows everyone else walking, sitting, and gone', () => {
