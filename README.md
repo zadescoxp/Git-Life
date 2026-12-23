@@ -1,8 +1,10 @@
-# Commit City
+# Commit Casino
 
-A shared browser city where your GitHub history is your starting money. You arrive from another planet, for Christmas, with a mud hut, and work up to a skyscraper.
+A live casino in the browser, on a square inspired by Monte Carlo, at Christmas, with visitors from another planet. Your GitHub commits will be your chips.
 
-This is Phase 2: type a GitHub username to see its starting coins and a preview of its plot, then walk around a Christmas city with made-up residents, drawn like an old printed poster and full of things to throw. Nothing is saved, spent or claimed yet, and there is no multiplayer.
+Chips are only a score inside the game. They cost nothing, can't be bought, and can't be turned into money.
+
+What works now: walk round the square, look at the cars, go into The Grand Commit, and play blackjack and slot machines live with other people and with bots. Everyone plays with 500 practice chips, which are not kept. You can type a GitHub username to see what its history is worth. Signing in, so those chips are really yours, comes next; poker, arcade games and leaderboards come after that.
 
 ## Run it
 
@@ -18,7 +20,7 @@ To try it straight away with made-up GitHub users such as `demo-new`, `demo-casu
 npm run demo
 ```
 
-Then open http://localhost:5173.
+Then open http://localhost:5173. To play against yourself, open it in a second tab: each tab is its own guest.
 
 ### Set up the GitHub lookup
 
@@ -43,47 +45,71 @@ npm run build && npm start
 | Input | Action |
 |---|---|
 | W A S D or arrows | Walk |
-| Shift | Run. Running into people knocks them over |
-| Space | Jump |
-| Mouse | Look around. Click the city first, Esc lets go |
-| Click | Throw a snowball, or whatever you are holding |
-| E | Pick up or put down |
+| Shift | Run. Running into people outside knocks them over |
+| Space | Jump. At a slot machine, spin |
+| Mouse | Look around. Click the game first, Esc lets go |
+| E | Take a seat, get up, pick things up, put them down |
+| Click | Throw a snowball outside, or whatever you are holding |
 | F | Slap a sticker on the nearest surface |
 | R | Fall over, and get up again |
 | T | Day or night |
-| Scroll | Zoom |
+| Scroll | Zoom. Sitting down, scroll back to see yourself |
 | O | Settings, including who you play as |
 
-Presents burst open when they hit something hard.
+At a blackjack table: Enter bets, H hits, J stands, K doubles, L splits.
 
-Useful addresses: `?quality=low`, `medium` or `high` picks a graphics level, and `?theme=plain` shows the city with Christmas switched off.
+Useful addresses: `?quality=low`, `medium` or `high` picks a graphics level, and `?theme=plain` shows the square with Christmas switched off.
+
+## The rules, and who enforces them
+
+The server shuffles, deals, spins and pays. The browser only sends wishes ("sit here", "bet 50", "hit") and shows the answers, so changing the page changes nothing. In particular:
+
+- The dealer's hidden card is never sent before it is turned over.
+- Bets are checked against the table's limits and your chips, and taken at once. There are no bets after the deal.
+- Every decision carries a number, so a late or repeated message can't act twice.
+- You have to walk to a table to sit at it, and the server refuses speeds nobody can walk.
+- Every chip that moves is written to a ledger with two sides, which always adds up to zero.
+- Cards and reels use the operating system's secure random numbers.
+
+| Blackjack | |
+|---|---|
+| Decks | 6, reshuffled between rounds after three quarters are dealt |
+| Blackjack | Pays 3 to 2 |
+| Dealer | Stands on every 17 |
+| Double | Any first two cards |
+| Split | Up to four hands; split aces get one card each |
+| Tables | Comet 10 to 100, Eclipse 50 to 500, Nova 100 to 1,000 |
+
+The slot machines give back 95.65% of what is bet, on average over a very long time.
+
+Bots sit down with 500 to 1,000 chips each, play by the same rules through the same code as everyone else, and leave when they run low. They are marked "(bot)", and there is always room left for people.
+
+## How commits turn into chips
+
+- Everyone gets 1,000 welcome chips.
+- At most 10 contributions a day count. Days before the account existed don't.
+- What is left earns chips that shrink as they add up: 4,000 counted contributions earn 10,000 chips, and nobody can earn more than 20,000.
+
+The server remembers each answer for 6 hours, in memory, and limits how often one address can ask.
 
 ## Where things are
 
 | Path | What it holds |
 |---|---|
-| `shared/src/economy.ts` | Every number that decides what things are worth |
-| `shared/` | City plan, home sizes, and the types the client and server share |
+| `shared/src/casino.ts` | Every house rule, bet, payout and timer |
+| `shared/src/economy.ts` | How commits turn into chips |
+| `shared/src/place.ts` | Where the walls, tables, seats and machines are, for client and server alike |
+| `shared/src/protocol.ts` | Every message between browser and server |
+| `server/src/casino/` | The live room: ledger, shoe, blackjack, slots and bots |
 | `server/src/github.ts` | Asks GitHub for contribution history. The only code that holds the token |
-| `server/src/coins.ts` | Turns that history into coins and a tower height |
 | `server/src/demo/` | The made-up GitHub behind `npm run demo` and the tests |
+| `client/src/net/` | The connection, and putting everyone else into the scene |
+| `client/src/casino/` | The printed sheet: cards, felts, reels and signs |
+| `client/src/world/` | The casino, cars, hotel, café and square, all built in code |
 | `client/src/sim/` | Input, physics, ragdolls, animation and cloth. No rendering |
-| `client/src/characters/` | The six playable visitors: skeleton, clothes, helmets and painted art |
-| `client/src/toys/` | Presents, toys and stickers |
-| `client/src/state/` | Every player in the world, and interface settings |
-| `client/src/mock/` | Made-up residents and townsfolk. Phases 3 and 4 replace these files |
-| `client/src/world/` | Models and the list of what stands where |
+| `client/src/characters/` | The six playable visitors |
+| `client/src/render/` | Scene, camera, tables, weather and effects |
 | `client/src/theme/` | Seasonal themes. Change `ACTIVE_THEME` in `index.ts` to switch |
-| `client/src/gfx/` | Shared shader, light baking and instancing |
-| `client/src/render/` | Scene, camera, weather and effects |
-
-## How starting coins work
-
-- Everyone gets a welcome gift of 1,000 coins.
-- At most 10 contributions a day count. Days before the account existed don't.
-- What is left earns coins that shrink as they add up: 4,000 counted contributions earn 10,000 coins, and nobody can earn more than 20,000.
-
-The server remembers each answer for 6 hours, in memory, and limits how often one address can ask.
 
 ## How the look works
 
