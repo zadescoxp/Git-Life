@@ -1,10 +1,10 @@
 # Commit Casino
 
-A live casino in the browser, on a square inspired by Monte Carlo, at Christmas, with visitors from another planet. Your GitHub commits will be your chips.
+A live casino in the browser, on a square inspired by Monte Carlo, at Christmas, with visitors from another planet. Your GitHub commits are your chips.
 
 Chips are only a score inside the game. They cost nothing, can't be bought, and can't be turned into money.
 
-What works now: walk round the square, look at the cars, go into The Grand Commit, and play blackjack and slot machines live with other people and with bots. Everyone plays with 500 practice chips, which are not kept. You can type a GitHub username to see what its history is worth. Signing in, so those chips are really yours, comes next; poker, arcade games and leaderboards come after that.
+What works now: walk round the square, look at the cars, go into The Grand Commit, and play blackjack and slot machines live with other people and with bots. Sign in with GitHub and your commits become chips that are saved. Without signing in you play with 500 practice chips, which are not kept. Poker, arcade games and leaderboards come next.
 
 ## Run it
 
@@ -20,19 +20,32 @@ To try it straight away with made-up GitHub users such as `demo-new`, `demo-casu
 npm run demo
 ```
 
-Then open http://localhost:5173. To play against yourself, open it in a second tab: each tab is its own guest.
+Then open http://localhost:5173. To play against yourself, open it in a second tab without signing in: each tab is its own guest.
 
-### Set up the GitHub lookup
+Signing in works in the demo too. It takes you to a made-up GitHub page where you pick who to be, and the chips are kept in `server/data/demo`.
 
-Real usernames need a GitHub token. It stays on the server and is never sent to the browser.
+### Set up GitHub sign-in
 
-1. Create a classic token at https://github.com/settings/tokens/new. Leave every scope unticked, because the game only reads public activity.
-2. Copy `.env.example` to `.env` and paste the token after `COMMIT_CITY_GITHUB_TOKEN=`.
-3. Start the game:
+GitHub needs to know about your copy of the game before it lets anyone sign in to it. This takes a few minutes, once.
+
+1. On GitHub, open Settings, Developer settings, OAuth Apps, and choose New OAuth App: https://github.com/settings/applications/new
+2. Name it what you like. For Homepage URL use `http://localhost:5173`, and for Authorization callback URL use `http://localhost:5173/api/auth/callback`.
+3. Copy `.env.example` to `.env`. Paste the Client ID after `COMMIT_CITY_GITHUB_CLIENT_ID=`.
+4. Choose Generate a new client secret, and paste it after `COMMIT_CITY_GITHUB_CLIENT_SECRET=`. Treat it like a password: never share it or commit it.
+5. Start the game and open http://localhost:5173. Use `localhost`, not `127.0.0.1`.
 
 ```bash
 npm run dev
 ```
+
+The game asks GitHub for no permissions, so it sees only what is public. The access GitHub hands over is used once, to count, then thrown away.
+
+### Set up the username lookup
+
+Optional. "What is a username worth?" needs a GitHub token of the server's own. It stays on the server and is never sent to the browser.
+
+1. Create a classic token at https://github.com/settings/tokens/new. Leave every scope unticked, because the game only reads public activity.
+2. Paste the token after `COMMIT_CITY_GITHUB_TOKEN=` in `.env`, and start the game again.
 
 For a fair frame-rate reading, use the production build. The server then serves everything at http://localhost:8787:
 
@@ -69,6 +82,8 @@ The server shuffles, deals, spins and pays. The browser only sends wishes ("sit 
 - Every decision carries a number, so a late or repeated message can't act twice.
 - You have to walk to a table to sit at it, and the server refuses speeds nobody can walk.
 - Every chip that moves is written to a ledger with two sides, which always adds up to zero.
+- Typing a username never gives anyone its chips. Only signing in on GitHub as that person does.
+- Saved chips can't be bet while they can't be written down, and a bet caught by a server crash goes back to its owner.
 - Cards and reels use the operating system's secure random numbers.
 
 | Blackjack | |
@@ -86,9 +101,14 @@ Bots sit down with 500 to 1,000 chips each, play by the same rules through the s
 
 ## How commits turn into chips
 
-- Everyone gets 1,000 welcome chips.
+- Everyone who signs in gets 1,000 welcome chips, once.
 - At most 10 contributions a day count. Days before the account existed don't.
 - What is left earns chips that shrink as they add up: 4,000 counted contributions earn 10,000 chips, and nobody can earn more than 20,000.
+- Counting again adds only what is new, and never takes chips away.
+- After you first sign in, old days are closed. Filling in commits more than 30 days back adds nothing.
+- If you drop below 10 saved chips, the house gives you 200, at most once in 24 hours.
+
+One limit to know about: commits backdated before somebody first signs in can't be told from real ones. The daily limit and the cap keep what they earn small.
 
 The server remembers each answer for 6 hours, in memory, and limits how often one address can ask.
 
@@ -101,7 +121,10 @@ The server remembers each answer for 6 hours, in memory, and limits how often on
 | `shared/src/place.ts` | Where the walls, tables, seats and machines are, for client and server alike |
 | `shared/src/protocol.ts` | Every message between browser and server |
 | `server/src/casino/` | The live room: ledger, shoe, blackjack, slots and bots |
-| `server/src/github.ts` | Asks GitHub for contribution history. The only code that holds the token |
+| `server/src/signin.ts` | Signing in with GitHub, and the session cookie |
+| `server/src/accounts.ts` | Saved players, their chips and the ledger on disk |
+| `server/src/db.ts` | The database: a folder on this computer, or Postgres |
+| `server/src/github.ts` | Asks GitHub for contribution history |
 | `server/src/demo/` | The made-up GitHub behind `npm run demo` and the tests |
 | `client/src/net/` | The connection, and putting everyone else into the scene |
 | `client/src/casino/` | The printed sheet: cards, felts, reels and signs |
@@ -120,3 +143,5 @@ One real light, the sun or moon, decides whether a point is lit or in shadow. Th
 ```bash
 npm run typecheck && npm test
 ```
+
+The saved-chips tests also run against a Postgres server if `TEST_DATABASE_URL` names one. They delete its game tables, so never point it at real chips.
