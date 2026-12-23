@@ -9,8 +9,8 @@ export type SetSpec = {
   name: string;
   items: InstanceItem[];
   levels: InstanceLevel[];
-  /** Which side of the casino's walls it is on. The other side is skipped while the doors are shut. */
-  zone?: 'inside' | 'outside';
+  /** Which side of the walls it is on: in the casino, in the ship's salon, or out of doors. What can't be seen from where you are is skipped. */
+  zone?: 'inside' | 'outside' | 'salon';
   /** Uses the printed sheet for its colours. */
   print?: boolean;
 };
