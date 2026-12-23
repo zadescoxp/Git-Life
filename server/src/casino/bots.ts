@@ -1,11 +1,13 @@
 import { randomInt } from 'node:crypto';
-import { CASINO, CHARACTER_IDS, type CharacterId, type PublicSeat } from '@commit-city/shared';
+import { CASINO, CHARACTER_IDS, type CharacterId, type PokerInfo, type PublicSeat } from '@commit-city/shared';
 import { HOUSE, type Bank } from './bank';
 import type { Blackjack } from './blackjack';
+import type { Poker } from './poker';
+import { pokerSense } from './poker-sense';
 import type { SlotMachine, Spin } from './slots';
 import { basicStrategy } from './strategy';
 
-const NAMES = ['Beep', 'Oolu', 'Tamsin 9', 'Quark', 'Mimmo', 'Zed', 'Ploof', 'Nova', 'Ixi', 'Borf', 'Kiki 7', 'Dax', 'Wub', 'Yula', 'Orrin', 'Fizz', 'Lunk', 'Pim', 'Sol', 'Echo'];
+const NAMES = ['Beep', 'Oolu', 'Tamsin 9', 'Quark', 'Mimmo', 'Zed', 'Ploof', 'Nova', 'Ixi', 'Borf', 'Kiki 7', 'Dax', 'Wub', 'Yula', 'Orrin', 'Fizz', 'Lunk', 'Pim', 'Sol', 'Echo', 'Gizmo', 'Rook', 'Tilly 4', 'Moxie', 'Bix', 'Juno', 'Klunk', 'Pogo', 'Vee', 'Snorri', 'Hush', 'Cosmo', 'Odd 1', 'Marbles'];
 
 export type Bot = {
   id: string;
@@ -19,6 +21,8 @@ export type Bot = {
   /** When they next do something. */
   thinkAt: number;
   lastTurn: number;
+  /** The poker turn they are thinking about. */
+  seen: number;
 };
 
 const chance = (p: number) => randomInt(1_000_000) < p * 1_000_000;
@@ -27,6 +31,7 @@ const between = (a: number, b: number) => a + randomInt(b - a + 1);
 type BotsOptions = {
   bank: Bank;
   tables: { table: Blackjack; min: number; max: number }[];
+  poker: { table: Poker; info: PokerInfo }[];
   machines: SlotMachine[];
   /** Who is sitting at a slot machine, if anyone. */
   playerAt(machine: number): string | null;
@@ -51,12 +56,13 @@ export class Bots {
       this.arrive(now);
     }
     for (const { table, min, max } of this.o.tables) this.playTable(table, min, max, now);
+    for (const { table, info } of this.o.poker) this.playPoker(table, info, now);
     for (const machine of this.o.machines) this.playSlots(machine, now);
   }
 
   /** Fills the room at once, so the first visitor doesn't walk into an empty casino. */
   fill(now: number) {
-    for (let i = 0; i < 16; i++) this.arrive(now);
+    for (let i = 0; i < 24; i++) this.arrive(now);
   }
 
   /** A table has let somebody go. If it was one of these, they go home. */
@@ -74,6 +80,16 @@ export class Bots {
       const bot = this.create(now, min * 5);
       if (!bot) return;
       if (table.sit({ ...bot, bot: true }, free[randomInt(free.length)]!) !== null) this.retire(bot.id);
+      return;
+    }
+    for (const { table, info } of this.o.poker) {
+      const free = table.seats.flatMap((s, i) => (s ? [] : [i]));
+      const bots = table.seats.filter((s) => s?.bot).length;
+      if (bots >= CASINO.poker.bots || free.length < 2) continue;
+      const bot = this.create(now, info.buyIn.min);
+      if (!bot) return;
+      if (table.sit({ ...bot, bot: true }, free[randomInt(free.length)]!) !== null) this.retire(bot.id);
+      else table.buyIn(bot.id, Math.min(info.buyIn.max, this.o.bank.balance(bot.id)));
       return;
     }
     const busy = this.o.machines.filter((m) => this.all.has(this.o.playerAt(m.id) ?? '')).length;
@@ -98,6 +114,7 @@ export class Bots {
       roundsLeft: between(8, 30),
       thinkAt: now + between(1_500, 5_000),
       lastTurn: 0,
+      seen: -1,
     };
     this.o.bank.open(bot.id);
     this.o.bank.move(HOUSE, bot.id, between(Math.max(from, Math.min(atLeast, to)) / 10, to / 10) * 10, 'botStake', bot.id);
@@ -148,6 +165,39 @@ export class Bots {
         view = null;
       } else if (view.phase === 'settled') bot.thinkAt = now + between(300, 900);
     }
+  }
+
+  private playPoker(table: Poker, info: PokerInfo, now: number) {
+    if (table.phase === 'waiting') {
+      const full = table.seats.every((s) => s !== null);
+      for (const seat of [...table.seats]) {
+        const bot = seat && this.all.get(seat.id);
+        if (!bot) continue;
+        if (bot.lastTurn !== table.hand) {
+          bot.lastTurn = table.hand;
+          bot.roundsLeft -= 1;
+        }
+        // Out of chips, ready to go home, or giving a person their chair.
+        if (seat.stack < info.big || bot.roundsLeft <= 0 || full) {
+          table.leave(bot.id);
+          return;
+        }
+      }
+      return;
+    }
+    if (table.phase !== 'playing') return;
+    const view = table.view();
+    const id = view.seats[view.turn!.seat]!.id;
+    const bot = this.all.get(id);
+    if (!bot || now < bot.thinkAt) return;
+    const { no } = view.turn!;
+    if (bot.seen !== no) {
+      bot.seen = no;
+      bot.thinkAt = now + between(900, 2_600);
+      return;
+    }
+    const { move, to } = pokerSense(table.hole(id), view, info.big, bot);
+    if (table.act(id, no, move, to) !== null) table.act(id, no, view.turn!.call > 0 ? 'fold' : 'check');
   }
 
   private playSlots(machine: SlotMachine, now: number) {
