@@ -20,7 +20,7 @@ button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+.hud { position: fixed; z-index: 1; inset: 0; pointer-events: none; user-select: none; }
 .hud button, .settings, .welcome { pointer-events: auto; }
 
 kbd {
@@ -224,6 +224,21 @@ details .lookup { padding-top: 8px; }
 .bets span { display: block; min-width: 50px; padding: 9px 8px 6px; border: 2.5px solid var(--ink); border-radius: 9px; background: #fff; font-size: 1.05rem; font-weight: 800; text-align: center; }
 .bets input:checked + span { background: var(--yellow); box-shadow: 0 4px 0 var(--ink); translate: 0 -3px; }
 .bets input:focus-visible + span { outline: 3px solid var(--teal); outline-offset: 2px; }
+
+.poker .hole { display: flex; align-items: center; gap: 6px; }
+.poker .hole canvas { flex: none; width: 76px; height: 106px; filter: drop-shadow(0 3px 0 rgb(28 24 56 / 0.35)); }
+.poker .hole > div { flex: 1; display: grid; gap: 8px; min-width: 0; margin-left: 10px; }
+.poker .hole p { margin: 0; font-size: 1.15rem; }
+.poker .hole .panel-row { justify-content: flex-start; }
+.poker .raise { flex-wrap: nowrap; }
+.poker .panel-row > p { margin: 0; font-weight: 650; }
+.poker .small { margin: 0; color: var(--quiet); max-width: 34rem; text-align: center; justify-self: center; }
+.poker .fold { padding: 11px 16px 8px; font-size: 1.05rem; }
+.raise input { flex: 1 1 120px; min-width: 90px; height: 28px; accent-color: var(--red); cursor: pointer; }
+.presets .plain { padding: 6px 9px 4px; font-size: 0.95rem; white-space: nowrap; }
+.ranks { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 22px; margin: 8px 0 0; padding: 0; list-style: none; text-align: left; font-size: 0.95rem; }
+.ranks b { display: block; }
+.ranks span { color: var(--quiet); }
 .pays { display: grid; justify-items: center; gap: 2px; }
 .pays canvas { width: 352px; height: 45px; border-radius: 6px; }
 .pays ol { display: grid; grid-template-columns: repeat(7, 1fr); width: 352px; margin: 0; padding: 0; list-style: none; font-weight: 800; text-align: center; text-indent: -4px; }
@@ -232,6 +247,7 @@ details .lookup { padding-top: 8px; }
 .notice-line { position: absolute; left: 50%; top: 84px; translate: -50% 0; }
 .notice-line span { display: block; padding: 9px 16px 6px; border: 2.5px solid var(--ink); border-radius: 10px; outline: 4px solid #fff; background: var(--red); color: #fff; font-weight: 750; }
 .line { position: absolute; left: 50%; top: 40%; translate: -50% -50%; display: grid; justify-items: center; gap: 12px; padding: 18px 26px; border: 3px solid var(--ink); border-radius: 14px; outline: 4px solid #fff; background: var(--paper); font-size: 1.15rem; font-weight: 750; }
+
 
 .labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .labels div { position: absolute; left: 0; top: 0; white-space: pre; font-variant-numeric: tabular-nums; will-change: transform; }
