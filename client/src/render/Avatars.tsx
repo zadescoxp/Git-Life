@@ -21,7 +21,7 @@ import { useUi } from '../state/ui';
 import { FRAME } from './order';
 import { OVER_INK } from './Weather';
 
-const MAX_PEOPLE = 64;
+const MAX_PEOPLE = 96;
 const WIDTH = BONE_COUNT * 3;
 const PRINTS = 260;
 /** Where each model hands over to the simpler one. */
@@ -31,7 +31,7 @@ const VIEW_DISTANCE = 140;
 /** When a wall pushes the camera this close to you, your own model gets out of the way. */
 const HIDE_SELF = 1.1;
 /** Sitting down you look out of your own eyes, until you pull the view back. */
-const HIDE_SEATED = 1.6;
+const HIDE_SEATED = 2.4;
 const UP = new Vector3(0, 1, 0);
 
 function dynamic(size: number, count: number) {
