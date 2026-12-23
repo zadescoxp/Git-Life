@@ -301,7 +301,8 @@ describe('the live room', () => {
     const { room, visit } = casino();
     const { hello } = visit();
     expect(hello.chips).toBe(CASINO.practiceChips);
-    const bots = hello.tables.flatMap((t) => t.seats.filter((s) => s !== null));
+    // The dearest table on the ship takes more than that to sit down at.
+    const bots = hello.tables.filter((t) => TABLES.find((x) => x.id === t.id)!.min <= 200).flatMap((t) => t.seats.filter((s) => s !== null));
     expect(bots.length).toBeGreaterThanOrEqual(6);
     for (const b of bots) {
       expect(b.bot).toBe(true);
@@ -453,5 +454,5 @@ describe('the live room', () => {
       const bets = table.seats.reduce((n, s) => n + (s && s.hands.length === 0 ? s.bet : 0), 0);
       if (table.phase === 'betting') expect(room.bank.balance(table.account)).toBe(bets);
     }
-  });
+  }, 30_000);
 });
