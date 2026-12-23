@@ -1,4 +1,4 @@
-import { insideCasino, MACHINES, placeName, TABLE, TABLES, STOOL_HEIGHT, type PlayerState } from '@commit-city/shared';
+import { insideCasino, MACHINES, placeName, POKER_TABLES, TABLE, TABLES, STOOL_HEIGHT, type PlayerState } from '@commit-city/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
@@ -58,7 +58,7 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
     } else {
       if (intent.grab && offer && !physics.held && !physics.flopped) {
         intent.grab = false;
-        connection.send(offer.seat.kind === 'table' ? { t: 'sit', table: offer.seat.table, seat: offer.seat.seat } : { t: 'machine', machine: offer.seat.machine });
+        connection.send(offer.seat.kind === 'machine' ? { t: 'machine', machine: offer.seat.machine } : { t: 'sit', table: offer.seat.table, seat: offer.seat.seat });
       }
       const me = physics.update(dt, intent, input.look.yaw);
       players.set(LOCAL_ID, me);
@@ -75,7 +75,9 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
       const me = players.entries.get(LOCAL_ID)!.state;
       useUi.getState().setPlace(placeName(me.x, me.z));
       const next = seat || physics.flopped ? null : nearestSeat(me);
-      if (next?.label !== useLive.getState().offer?.label) useLive.setState({ offer: next });
+      // Every seat at a table has the same label, so compare the seats themselves.
+      const offer = useLive.getState().offer;
+      if (next?.label !== offer?.label || JSON.stringify(next?.seat) !== JSON.stringify(offer?.seat)) useLive.setState({ offer: next });
       useUi.getState().setHands(seat ? null : next && !physics.held ? next.label : physics.hint(), stickers.next);
     }
   }, FRAME.simulate);
@@ -87,7 +89,7 @@ export function Game({ physics, passersby, presence }: { physics: CityPhysics; p
 /** The closest free seat you could take from here. */
 function nearestSeat(me: PlayerState): { seat: Seat; label: string } | null {
   if (!insideCasino(me.x, me.z)) return null;
-  const { tables, machines, status } = useLive.getState();
+  const { tables, poker, machines, status } = useLive.getState();
   if (status !== 'on') return null;
   let best: { seat: Seat; label: string } | null = null;
   let reach = SIT_REACH;
@@ -97,6 +99,7 @@ function nearestSeat(me: PlayerState): { seat: Seat; label: string } | null {
     if (d < reach) [best, reach] = [{ seat, label }, d];
   };
   for (const t of TABLES) tables[t.id]?.seats.forEach((s, i) => !s && consider({ kind: 'table', table: t.id, seat: i }, `Sit at ${t.name}, blackjack ${t.min} to ${t.max}`));
+  for (const t of POKER_TABLES) poker[t.id]?.seats.forEach((s, i) => !s && consider({ kind: 'poker', table: t.id, seat: i }, `Sit at ${t.name}, poker with ${t.saved ? 'saved' : 'practice'} chips, blinds ${t.small} and ${t.big}`));
   for (const m of MACHINES) if (machines[m.id] && !machines[m.id]!.player) consider({ kind: 'machine', machine: m.id }, `Play slot machine ${m.id + 1}`);
   return best;
 }
@@ -108,7 +111,15 @@ function seatedView(seat: Seat, wide: boolean, position: Vector3, target: Vector
   const at = spotOf(seat);
   const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
   const { yaw, pitch, back } = input.glance;
-  if (seat.kind === 'table') {
+  if (seat.kind === 'poker') {
+    // High enough to see everybody's cards and faces, with the shared cards above the panel.
+    const table = POKER_TABLES.find((t) => t.id === seat.table)!;
+    const [dx, dz] = [table.x - at.x, table.z - at.z];
+    const far = Math.hypot(dx, dz);
+    const away = 0.5 + back * 1.9 + (wide ? 0 : 0.6) + Math.max(0, 1.9 - far) * 0.6;
+    position.set(at.x - (dx / far) * away, 2.78 + back * 0.4, at.z - (dz / far) * away);
+    target.set(at.x + dx * 0.88, TABLE.height, at.z + dz * 0.88);
+  } else if (seat.kind === 'table') {
     const away = 0.25 + back * 2.4 + (wide ? 0 : 0.6);
     position.set(at.x - fx * away, 2.22 + back * 0.5, at.z - fz * away);
     const table = TABLES.find((t) => t.id === seat.table)!;
@@ -185,7 +196,7 @@ function useTheCamera(physics: CityPhysics) {
       camera.lookAt(rig.target);
     }
 
-    const fov = seat ? 54 : (started ? 55 : 46) + MathUtils.smoothstep(me.speed, 3.6, 7.4) * 6;
+    const fov = seat ? (seat.kind === 'poker' ? 60 : 54) : (started ? 55 : 46) + MathUtils.smoothstep(me.speed, 3.6, 7.4) * 6;
     rig.fov += (fov - rig.fov) * smoothed(5, dt);
     if (Math.abs(camera.fov - rig.fov) > 0.01) {
       camera.fov = rig.fov;
