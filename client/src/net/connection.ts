@@ -70,7 +70,7 @@ class Connection {
       this.socket = null;
       const { status } = useLive.getState();
       if (status === 'full' || status === 'elsewhere') return;
-      useLive.setState({ status: 'lost', seat: null, people: {}, offer: null });
+      useLive.setState({ status: 'lost', seat: null, people: {}, offer: null, asking: null });
       this.retry += 1;
       setTimeout(() => this.socket === null && this.dial(), Math.min(8000, 500 * 2 ** Math.min(this.retry, 5)));
     };
