@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { BONE, BONE_COUNT, CHAIN_LINKS, COAT_CHAINS, PARENT, type Rig } from '../characters/skeleton';
+import { BONE, BONE_COUNT, PARENT, type Rig } from '../characters/skeleton';
 
 /** Everything the animation needs to know about one moment. All weights run 0 to 1. */
 export type Motion = {
@@ -50,7 +50,7 @@ function turn(out: Quaternion, x: number, y = 0, z = 0) {
 export class Pose {
   /** Where each bone is in the world. */
   readonly world = Array.from({ length: BONE_COUNT }, () => new Matrix4());
-  private local = Array.from({ length: BONE.coat }, () => new Quaternion());
+  private local = Array.from({ length: BONE.tailA }, () => new Quaternion());
 
   constructor(readonly rig: Rig) {}
 
@@ -148,7 +148,7 @@ export class Pose {
     arm(-1, BONE.armR, BONE.foreR, BONE.handR);
 
     const { pivot } = this.rig;
-    for (let i = 0; i < BONE.coat; i++) {
+    for (let i = 0; i < BONE.tailA; i++) {
       const at = pivot[i]!;
       const parent = PARENT[i]!;
       if (parent < 0) {
@@ -158,148 +158,6 @@ export class Pose {
         const from = pivot[parent]!;
         v.set(at[0] - from[0], at[1] - from[1], at[2] - from[2]);
         this.world[i]!.multiplyMatrices(this.world[parent]!, m.compose(v, local[i]!, ONE));
-      }
-    }
-  }
-}
-
-const CHAINS = COAT_CHAINS + 2;
-const NODES = CHAIN_LINKS + 1;
-const p0 = new Vector3();
-const p1 = new Vector3();
-const p2 = new Vector3();
-const rest = new Vector3();
-const held = new Vector3();
-const spin = new Quaternion();
-const base = new Quaternion();
-const scale = new Vector3();
-
-/**
- * Coat, scarf and hat physics: chains of points in world space, pinned at the top. Nothing here is
- * animated. They lag, swing and flap because the body moved and they have weight.
- */
-export class Cloth {
-  private at = new Float32Array(CHAINS * NODES * 3);
-  private was = new Float32Array(CHAINS * NODES * 3);
-  private length = new Float32Array(CHAINS * NODES);
-  private ends: Vector3[][] = [];
-  private ready = false;
-
-  constructor(private rig: Rig) {
-    for (let c = 0; c < CHAINS; c++) {
-      const first = BONE.coat + c * CHAIN_LINKS;
-      const joints = Array.from({ length: CHAIN_LINKS }, (_, k) => new Vector3(...rig.pivot[first + k]!));
-      const last = joints[CHAIN_LINKS - 1]!;
-      joints.push(last.clone().add(last.clone().sub(joints[CHAIN_LINKS - 2]!)));
-      this.ends.push(joints);
-      for (let k = 1; k < NODES; k++) this.length[c * NODES + k] = joints[k]!.distanceTo(joints[k - 1]!);
-    }
-  }
-
-  reset() {
-    this.ready = false;
-  }
-
-  private anchor(c: number) {
-    return c < COAT_CHAINS ? BONE.hips : c === COAT_CHAINS ? BONE.head : BONE.chest;
-  }
-
-  step(world: readonly Matrix4[], dt: number, time: number, wind: { x: number; z: number }) {
-    const { at, was } = this;
-    const steps = this.ready ? Math.min(4, Math.max(1, Math.ceil(dt * 60 - 0.2))) : 1;
-    const h = Math.min(dt / steps, 1 / 45);
-    for (let step = 0; step < steps; step++) {
-      for (let c = 0; c < CHAINS; c++) {
-        const bone = this.anchor(c);
-        const pivot = this.rig.pivot[bone]!;
-        const coat = c < COAT_CHAINS;
-        const gust = 0.6 + 0.4 * Math.sin(time * 2.1 + c * 1.7) + 0.35 * Math.sin(time * 5.3 + c * 2.9);
-        for (let k = 0; k < NODES; k++) {
-          const i = (c * NODES + k) * 3;
-          rest.copy(this.ends[c]![k]!);
-          rest.x -= pivot[0];
-          rest.y -= pivot[1];
-          rest.z -= pivot[2];
-          rest.applyMatrix4(world[bone]!);
-          if (k === 0 || !this.ready) {
-            at[i] = was[i] = rest.x;
-            at[i + 1] = was[i + 1] = rest.y;
-            at[i + 2] = was[i + 2] = rest.z;
-            continue;
-          }
-          // Air drags light cloth back towards still air, which is what makes a coat trail.
-          const keep = Math.exp(-(coat ? 2.6 : 1.7) * h);
-          const [x, y, z] = [at[i]!, at[i + 1]!, at[i + 2]!];
-          const push = (coat ? 0.8 : 2.4) * gust * h * h;
-          at[i] = x + (x - was[i]!) * keep + wind.x * push;
-          at[i + 1] = y + (y - was[i + 1]!) * keep - 11 * h * h;
-          at[i + 2] = z + (z - was[i + 2]!) * keep + wind.z * push;
-          was[i] = x;
-          was[i + 1] = y;
-          was[i + 2] = z;
-          // Stiff cloth remembers its cut a little, most of all near the seam.
-          const hold = 1 - Math.exp(-(coat ? [0, 26, 9, 5][k]! : c === COAT_CHAINS ? 14 : 3) * h);
-          at[i]! += (rest.x - at[i]!) * hold;
-          at[i + 1]! += (rest.y - at[i + 1]!) * hold;
-          at[i + 2]! += (rest.z - at[i + 2]!) * hold;
-        }
-        for (let pass = 0; pass < 3; pass++) {
-          for (let k = 1; k < NODES; k++) {
-            const i = (c * NODES + k) * 3;
-            if (coat) {
-              this.pushOut(i, world, BONE.thighL, BONE.shinL, this.rig.frame.leg * 1.35);
-              this.pushOut(i, world, BONE.thighR, BONE.shinR, this.rig.frame.leg * 1.35);
-              this.pushOut(i, world, BONE.shinL, BONE.footL, this.rig.frame.leg * 1.15);
-              this.pushOut(i, world, BONE.shinR, BONE.footR, this.rig.frame.leg * 1.15);
-            } else this.pushOut(i, world, BONE.spine, BONE.neck, this.rig.frame.chest * 0.92);
-            const j = i - 3;
-            const dx = at[i]! - at[j]!;
-            const dy = at[i + 1]! - at[j + 1]!;
-            const dz = at[i + 2]! - at[j + 2]!;
-            const l = Math.hypot(dx, dy, dz) || 1;
-            const f = (this.length[c * NODES + k]! - l) / l;
-            const share = k === 1 ? 0 : 0.35;
-            at[i]! += dx * f * (1 - share);
-            at[i + 1]! += dy * f * (1 - share);
-            at[i + 2]! += dz * f * (1 - share);
-            at[j]! -= dx * f * share;
-            at[j + 1]! -= dy * f * share;
-            at[j + 2]! -= dz * f * share;
-            if (at[i + 1]! < 0.03) at[i + 1] = 0.03;
-          }
-        }
-      }
-      this.ready = true;
-    }
-    this.toBones(world);
-  }
-
-  /** Keeps a point outside a limb. */
-  private pushOut(i: number, world: readonly Matrix4[], from: number, to: number, radius: number) {
-    p0.setFromMatrixPosition(world[from]!);
-    p1.setFromMatrixPosition(world[to]!).sub(p0);
-    p2.set(this.at[i]!, this.at[i + 1]!, this.at[i + 2]!).sub(p0);
-    const t = clamp01(p2.dot(p1) / p1.lengthSq());
-    p2.addScaledVector(p1, -t);
-    const d = p2.length();
-    if (d >= radius || d < 1e-5) return;
-    const k = (radius - d) / d;
-    this.at[i]! += p2.x * k;
-    this.at[i + 1]! += p2.y * k;
-    this.at[i + 2]! += p2.z * k;
-  }
-
-  private toBones(world: readonly Matrix4[]) {
-    for (let c = 0; c < CHAINS; c++) {
-      world[this.anchor(c)]!.decompose(held, base, scale);
-      for (let k = 0; k < CHAIN_LINKS; k++) {
-        const i = (c * NODES + k) * 3;
-        p0.set(this.at[i]!, this.at[i + 1]!, this.at[i + 2]!);
-        p1.set(this.at[i + 3]!, this.at[i + 4]!, this.at[i + 5]!).sub(p0).normalize();
-        rest.copy(this.ends[c]![k + 1]!).sub(this.ends[c]![k]!).normalize().applyQuaternion(base);
-        // Carry the parent's turn, then swing from where the link would hang to where it is.
-        spin.setFromUnitVectors(rest, p1).multiply(base);
-        (world[BONE.coat + c * CHAIN_LINKS + k] as Matrix4).compose(p0, spin, ONE);
       }
     }
   }
