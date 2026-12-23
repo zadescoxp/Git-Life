@@ -1,3 +1,4 @@
+import type { GameId } from './arcade';
 import type { Card } from './cards';
 import type { SlotSymbol } from './casino';
 import { CHARACTER_IDS, type CharacterId, type PlayerState } from './player';
@@ -71,6 +72,18 @@ export type PublicPoker = {
 export type PublicPerson = { id: string; name: string; character: CharacterId; bot: boolean; at: PlayerState };
 export type PublicMachine = { id: number; player: { id: string; name: string; character: CharacterId; bot: boolean } | null; stops: number[] };
 
+/**
+ * An arcade cabinet. With `run`, anybody can follow the game as it is played: the seed, every change
+ * of keys so far, and how far it has got.
+ */
+export type PublicCabinet = {
+  id: number;
+  player: PublicMachine['player'];
+  run: { no: number; seed: number; to: number; log: number[] } | null;
+  /** The last game finished here. */
+  last: { name: string; score: number; prize: number } | null;
+};
+
 export type Refusal =
   | 'tooFar' | 'taken' | 'notSeated' | 'notNow' | 'badBet' | 'notEnoughChips' | 'notYourTurn' | 'notAllowed' | 'tooFast' | 'full' | 'stillHaveChips' | 'rescueLater' | 'notSaving' | 'signInFirst' | 'practiceOnly' | 'badBuyIn';
 
@@ -87,11 +100,19 @@ export type ClientMessage =
   | { t: 'buyIn'; amount: number }
   | { t: 'play'; no: number; move: Move; to: number }
   | { t: 'spin'; bet: number }
-  | { t: 'refill' };
+  | { t: 'refill' }
+  /** Stands you at an arcade cabinet, and pays for a go on it. */
+  | { t: 'cabinet'; cabinet: number }
+  | { t: 'start' }
+  /** What you pressed, up to a tick of the game. There is no way to send a score. */
+  | { t: 'keys'; no: number; to: number; log: number[] }
+  /** Buys a ticket at the ship's gate, and gives it up again. */
+  | { t: 'board' }
+  | { t: 'ashore' };
 
 export type ServerMessage =
   /** `token` is a guest's way back to their practice chips. Signed-in players don't need one. */
-  | { t: 'welcome'; id: string; token: string | null; saved: boolean; name: string; chips: number; people: PublicPerson[]; tables: PublicTable[]; poker: PublicPoker[]; machines: PublicMachine[] }
+  | { t: 'welcome'; id: string; token: string | null; saved: boolean; name: string; chips: number; aboard: boolean; people: PublicPerson[]; tables: PublicTable[]; poker: PublicPoker[]; machines: PublicMachine[]; cabinets: PublicCabinet[] }
   | { t: 'person'; person: PublicPerson }
   | { t: 'gone'; id: string }
   | { t: 'moves'; list: [id: string, x: number, y: number, z: number, yaw: number, speed: number, grounded: 0 | 1][] }
@@ -102,8 +123,17 @@ export type ServerMessage =
   | { t: 'machine'; machine: PublicMachine }
   | { t: 'chips'; chips: number }
   | { t: 'spun'; machine: number; id: string; bet: number; stops: number[]; line: SlotSymbol[]; paid: number }
+  | { t: 'cabinet'; cabinet: PublicCabinet }
+  | { t: 'keys'; cabinet: number; no: number; to: number; log: number[] }
+  /** A game is over. `capped` means the day's most stood in the way of the whole prize. */
+  | { t: 'scored'; cabinet: number; no: number; id: string; game: GameId; score: number; prize: number; capped: boolean }
+  /** Whether you hold a ticket. You are on the ship if and only if you do. */
+  | { t: 'cruise'; aboard: boolean }
   | { t: 'no'; reason: Refusal }
   | { t: 'elsewhere' };
+
+/** Longest list of keys in one message. More than fast fingers fill in half a second. */
+export const MOST_KEYS = 48;
 
 const whole = (v: unknown, from: number, to: number): v is number => Number.isSafeInteger(v) && (v as number) >= from && (v as number) <= to;
 const real = (v: unknown, limit: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit;
@@ -148,6 +178,16 @@ export function readClientMessage(raw: string): ClientMessage | null {
       return whole(m.no, 0, Number.MAX_SAFE_INTEGER) && oneOf(MOVES, m.move) && whole(m.to, 0, 1e9) ? { t: 'play', no: m.no, move: m.move, to: m.to } : null;
     case 'spin':
       return whole(m.bet, 1, 1e9) ? { t: 'spin', bet: m.bet } : null;
+    case 'cabinet':
+      return whole(m.cabinet, 0, 1000) ? { t: 'cabinet', cabinet: m.cabinet } : null;
+    case 'keys': {
+      const { no, to, log } = m;
+      if (!whole(no, 0, Number.MAX_SAFE_INTEGER) || !whole(to, 0, 1e5) || !Array.isArray(log) || log.length > MOST_KEYS || !log.every((n) => whole(n, 0, 1e5))) return null;
+      return { t: 'keys', no, to, log };
+    }
+    case 'start':
+    case 'board':
+    case 'ashore':
     case 'leave':
     case 'refill':
       return { t: m.t };
