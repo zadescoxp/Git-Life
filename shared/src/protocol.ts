@@ -1,0 +1,109 @@
+import type { Card } from './cards';
+import type { SlotSymbol } from './casino';
+import { CHARACTER_IDS, type CharacterId, type PlayerState } from './player';
+
+/** Everything the browser and the server say to each other while playing. */
+export const ACTIONS = ['hit', 'stand', 'double', 'split'] as const;
+export type Action = (typeof ACTIONS)[number];
+
+export type HandResult = 'blackjack' | 'win' | 'push' | 'lose' | 'bust';
+export type PublicHand = { cards: Card[]; bet: number; total: number; soft: boolean; done: boolean; result: HandResult | null; paid: number };
+export type PublicSeat = {
+  id: string;
+  name: string;
+  character: CharacterId;
+  bot: boolean;
+  chips: number;
+  bet: number;
+  hands: PublicHand[];
+};
+export type Phase = 'betting' | 'dealing' | 'playing' | 'dealer' | 'settled';
+/** What anybody in the room may know about a table. A face-down card is null: its value is never sent. */
+export type PublicTable = {
+  id: string;
+  round: number;
+  phase: Phase;
+  /** Milliseconds until the phase or the turn runs out. */
+  left: number;
+  seats: (PublicSeat | null)[];
+  dealer: { cards: (Card | null)[]; total: number };
+  /** Whose turn it is. `no` goes up with every decision, so a late click cannot count for the next one. */
+  turn: { seat: number; hand: number; no: number; options: Action[] } | null;
+};
+
+export type PublicPerson = { id: string; name: string; character: CharacterId; bot: boolean; at: PlayerState };
+export type PublicMachine = { id: number; player: { id: string; name: string; character: CharacterId; bot: boolean } | null; stops: number[] };
+
+export type Refusal =
+  | 'tooFar' | 'taken' | 'notSeated' | 'notNow' | 'badBet' | 'notEnoughChips' | 'notYourTurn' | 'notAllowed' | 'tooFast' | 'full' | 'stillHaveChips';
+
+export type ClientMessage =
+  | { t: 'hello'; token: string | null; character: CharacterId }
+  | { t: 'character'; character: CharacterId }
+  | { t: 'move'; at: PlayerState }
+  | { t: 'sit'; table: string; seat: number }
+  | { t: 'machine'; machine: number }
+  | { t: 'leave' }
+  | { t: 'bet'; amount: number }
+  | { t: 'act'; no: number; action: Action }
+  | { t: 'spin'; bet: number }
+  | { t: 'refill' };
+
+export type ServerMessage =
+  | { t: 'welcome'; id: string; token: string; name: string; chips: number; people: PublicPerson[]; tables: PublicTable[]; machines: PublicMachine[] }
+  | { t: 'person'; person: PublicPerson }
+  | { t: 'gone'; id: string }
+  | { t: 'moves'; list: [id: string, x: number, y: number, z: number, yaw: number, speed: number, grounded: 0 | 1][] }
+  | { t: 'table'; table: PublicTable }
+  | { t: 'machine'; machine: PublicMachine }
+  | { t: 'chips'; chips: number }
+  | { t: 'spun'; machine: number; id: string; bet: number; stops: number[]; line: SlotSymbol[]; paid: number }
+  | { t: 'no'; reason: Refusal }
+  | { t: 'elsewhere' };
+
+const whole = (v: unknown, from: number, to: number): v is number => Number.isSafeInteger(v) && (v as number) >= from && (v as number) <= to;
+const real = (v: unknown, limit: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit;
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
+
+/** Turns raw text into a message, or null if anything at all about it is off. Extra fields are dropped. */
+export function readClientMessage(raw: string): ClientMessage | null {
+  if (raw.length > 512) return null;
+  let m: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    m = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  switch (m.t) {
+    case 'hello':
+      if (!oneOf(CHARACTER_IDS, m.character)) return null;
+      if (m.token !== null && !(typeof m.token === 'string' && /^[0-9a-f]{64}$/.test(m.token))) return null;
+      return { t: 'hello', token: m.token, character: m.character };
+    case 'character':
+      return oneOf(CHARACTER_IDS, m.character) ? { t: 'character', character: m.character } : null;
+    case 'move': {
+      const at = m.at as Partial<PlayerState> | null;
+      if (typeof at !== 'object' || at === null) return null;
+      const { x, y, z, yaw, speed, grounded } = at;
+      if (!real(x, 200) || !real(y, 60) || !real(z, 200) || !real(yaw, 1e6) || !real(speed, 20) || typeof grounded !== 'boolean') return null;
+      return { t: 'move', at: { x, y, z, yaw, speed, grounded } };
+    }
+    case 'sit':
+      return typeof m.table === 'string' && whole(m.seat, 0, 20) ? { t: 'sit', table: m.table, seat: m.seat } : null;
+    case 'machine':
+      return whole(m.machine, 0, 1000) ? { t: 'machine', machine: m.machine } : null;
+    case 'bet':
+      return whole(m.amount, 0, 1e9) ? { t: 'bet', amount: m.amount } : null;
+    case 'act':
+      return whole(m.no, 0, Number.MAX_SAFE_INTEGER) && oneOf(ACTIONS, m.action) ? { t: 'act', no: m.no, action: m.action } : null;
+    case 'spin':
+      return whole(m.bet, 1, 1e9) ? { t: 'spin', bet: m.bet } : null;
+    case 'leave':
+    case 'refill':
+      return { t: m.t };
+    default:
+      return null;
+  }
+}
