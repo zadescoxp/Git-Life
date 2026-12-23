@@ -22,9 +22,14 @@ const RESERVE = 50;
 type Calendar = { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } };
 type Limit = { remaining: number; resetAt: string };
 type Reply = {
-  data?: { user?: Record<string, unknown> | null; rateLimit?: Limit | null } | null;
+  data?: { user?: Record<string, unknown> | null; viewer?: Record<string, unknown> | null; rateLimit?: Limit | null } | null;
   errors?: { type?: string; message?: string }[];
 };
+
+const VIEWER = `query {
+  rateLimit { remaining resetAt }
+  viewer { login databaseId }
+}`;
 
 const ABOUT = `query($login: String!) {
   rateLimit { remaining resetAt }
@@ -40,7 +45,7 @@ const calendars = (years: readonly number[]) => `query($login: String!) {
   }
 }`;
 
-/** Reads public contribution history. This is the only code that ever holds the token. */
+/** Reads public contribution history with one token: the server's own, or that of somebody signing in. */
 export class GitHub {
   private readonly url: string;
   private readonly timeoutMs: number;
@@ -52,6 +57,13 @@ export class GitHub {
     this.url = options.url ?? 'https://api.github.com/graphql';
     this.timeoutMs = options.timeoutMs ?? 12_000;
     this.now = options.now ?? Date.now;
+  }
+
+  /** Whose token this is. The number stays the same if they change their username. */
+  async viewer(): Promise<{ id: number; login: string }> {
+    const { databaseId, login } = await this.ask(VIEWER, null);
+    if (!Number.isSafeInteger(databaseId) || typeof login !== 'string') throw new LookupError('githubDown', 'the answer did not say who this is');
+    return { id: databaseId as number, login };
   }
 
   async history(login: string): Promise<GitHubHistory> {
@@ -76,7 +88,7 @@ export class GitHub {
   }
 
   /** One request, with one more try if GitHub stumbles. */
-  private async ask(query: string, login: string): Promise<Record<string, unknown>> {
+  private async ask(query: string, login: string | null): Promise<Record<string, unknown>> {
     try {
       return await this.send(query, login);
     } catch (error) {
@@ -85,7 +97,7 @@ export class GitHub {
     }
   }
 
-  private async send(query: string, login: string): Promise<Record<string, unknown>> {
+  private async send(query: string, login: string | null): Promise<Record<string, unknown>> {
     if (!this.options.token) throw new LookupError('notSetUp', 'COMMIT_CITY_GITHUB_TOKEN is not set');
     const wait = this.waitUntil - this.now();
     if (wait > 0) throw new LookupError('githubBusy', 'waiting for the GitHub limit to reset', Math.ceil(wait / 1000));
@@ -96,7 +108,7 @@ export class GitHub {
       response = await fetch(this.url, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.options.token}`, 'content-type': 'application/json', 'user-agent': 'commit-city' },
-        body: JSON.stringify({ query, variables: { login } }),
+        body: JSON.stringify({ query, variables: login === null ? {} : { login } }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       const text = await response.text();
@@ -114,11 +126,12 @@ export class GitHub {
     const limit = reply.data?.rateLimit;
     if (limit && limit.remaining < RESERVE) this.waitUntil = Date.parse(limit.resetAt);
     if (reply.errors?.some((e) => e.type === 'NOT_FOUND')) throw new LookupError('notFound', `no user called ${login}`);
-    // GitHub can return half an answer with an error. Coins must never be based on that.
+    // GitHub can return half an answer with an error. Chips must never be based on that.
     if (reply.errors?.length) throw new LookupError('githubDown', reply.errors.map((e) => e.message).join('; '));
-    if (!reply.data || reply.data.user === undefined) throw new LookupError('githubDown', 'the answer had no user in it');
-    if (reply.data.user === null) throw new LookupError('notFound', `no user called ${login}`);
-    return reply.data.user;
+    const person = login === null ? reply.data?.viewer : reply.data?.user;
+    if (person === null) throw new LookupError('notFound', `no user called ${login}`);
+    if (!person) throw new LookupError('githubDown', 'the answer had no user in it');
+    return person;
   }
 
   private pause(headers: Headers): LookupError {
