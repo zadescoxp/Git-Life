@@ -23,6 +23,17 @@ export const CASINO = {
     /** Miss this many rounds in a row and the seat goes to somebody else. */
     idleRounds: 3,
   },
+  poker: {
+    seats: 6,
+    /** The smallest chip on the table. Every bet, buy-in and share of a pot is a multiple of it. */
+    chip: 5,
+    /** Computer players at each table. They make room when people come. */
+    bots: 3,
+    /** Let the clock run out this many turns in a row and the seat goes to somebody else. */
+    idleTurns: 2,
+    /** Seconds. */
+    time: { turn: 22, card: 0.22, street: 1.5, runOut: 2.4, showdown: 7, quiet: 3, between: 1.2, buyIn: 60 },
+  },
   slots: {
     bets: [5, 10, 25, 50],
     /** Shortest time between two spins by one player. */
