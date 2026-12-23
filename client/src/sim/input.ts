@@ -111,6 +111,7 @@ export class Input {
     };
     const stopUi = useUi.subscribe((s) => s.settingsOpen && letGo());
     const stopLive = useLive.subscribe((s, before) => {
+      if (s.asking && !before.asking) letGo();
       if (!s.seat || before.seat) return;
       letGo();
       Object.assign(this.glance, { yaw: 0, pitch: 0, back: 0 });
