@@ -128,7 +128,7 @@ export function Avatars({ physics, footprints, distance }: { physics: CityPhysic
       // Far away or behind you, people only need moving now and then.
       const every = me || person.ragdoll ? 1 : !inView ? 6 : away > 45 ? 3 : away > MID ? 2 : 1;
       if (every === 1 || (rig.frame + row) % every === 0) {
-        person.update(entry, saved, physics.alpha, tmp.wind, { carrying: me && physics.held !== null, posing: me && waiting });
+        person.update(entry, saved, physics.alpha, tmp.wind, { carrying: me && physics.held !== null, posing: me && waiting, far: !me && away > 14 });
         owed.set(id, 0);
       } else owed.set(id, saved);
 
