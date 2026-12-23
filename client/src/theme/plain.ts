@@ -1,3 +1,5 @@
+import { PLACE } from '@commit-city/shared';
+import { planet } from '../world/hotels';
 import type { Theme } from './types';
 
 /** A clear autumn evening with no decorations. Mostly here to prove the season comes off cleanly. */
@@ -28,7 +30,10 @@ export const plainTheme: Theme = {
   greeting: 'A clear, quiet evening.',
   halos: [],
   decorated: 0,
-  homeOverlay: () => null,
   lampOverlay: () => null,
-  scene: () => ({ sets: [], lights: [], occluders: [], colliders: [], props: [], stickers: [] }),
+  scene: () => ({
+    sets: [{ name: 'planet', items: [{ x: PLACE.round.x, z: PLACE.round.z }], levels: [{ geometries: [planet()], maxDistance: 400, castShadow: true }] }],
+    lights: [], occluders: [], props: [], stickers: [],
+    colliders: [{ shape: 'cylinder', x: PLACE.round.x, y: 0, z: PLACE.round.z, hx: 2.6, hz: 0, height: 7, blocksCamera: true }],
+  }),
 };
