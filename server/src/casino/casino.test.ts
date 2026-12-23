@@ -365,6 +365,27 @@ describe('the live room', () => {
     expect(p.last('no')?.reason).toBe('tooFar');
   });
 
+  it('takes a position it turned down once enough time has passed, and does not repeat one that is the same', () => {
+    const { visit, pass, room } = casino();
+    const [p, other] = [visit(), visit()];
+    p.walk(0, 0);
+    pass(0.2);
+    p.walk(-8, -21);
+    const seat = room.tables.get('comet')!.seats.findIndex((s) => s === null);
+    p.send({ t: 'sit', table: 'comet', seat });
+    expect(p.last('no')?.reason).toBe('tooFar');
+    pass(3);
+    p.walk(-8, -21);
+    pass(0.5);
+    const told = () => other.got.filter((m) => m.t === 'moves' && JSON.stringify(m).includes(p.hello.id)).length;
+    const before = told();
+    p.walk(-8, -21);
+    pass(0.5);
+    expect(told()).toBe(before);
+    p.send({ t: 'sit', table: 'comet', seat });
+    expect(room.tables.get('comet')!.seatOf(p.hello.id)).toBe(seat);
+  });
+
   it('keeps chips and winnings for someone who drops out and comes back', () => {
     const { visit, pass, room } = casino();
     const p = visit();
