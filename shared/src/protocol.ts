@@ -35,7 +35,7 @@ export type PublicPerson = { id: string; name: string; character: CharacterId; b
 export type PublicMachine = { id: number; player: { id: string; name: string; character: CharacterId; bot: boolean } | null; stops: number[] };
 
 export type Refusal =
-  | 'tooFar' | 'taken' | 'notSeated' | 'notNow' | 'badBet' | 'notEnoughChips' | 'notYourTurn' | 'notAllowed' | 'tooFast' | 'full' | 'stillHaveChips';
+  | 'tooFar' | 'taken' | 'notSeated' | 'notNow' | 'badBet' | 'notEnoughChips' | 'notYourTurn' | 'notAllowed' | 'tooFast' | 'full' | 'stillHaveChips' | 'rescueLater' | 'notSaving';
 
 export type ClientMessage =
   | { t: 'hello'; token: string | null; character: CharacterId }
@@ -50,7 +50,8 @@ export type ClientMessage =
   | { t: 'refill' };
 
 export type ServerMessage =
-  | { t: 'welcome'; id: string; token: string; name: string; chips: number; people: PublicPerson[]; tables: PublicTable[]; machines: PublicMachine[] }
+  /** `token` is a guest's way back to their practice chips. Signed-in players don't need one. */
+  | { t: 'welcome'; id: string; token: string | null; saved: boolean; name: string; chips: number; people: PublicPerson[]; tables: PublicTable[]; machines: PublicMachine[] }
   | { t: 'person'; person: PublicPerson }
   | { t: 'gone'; id: string }
   | { t: 'moves'; list: [id: string, x: number, y: number, z: number, yaw: number, speed: number, grounded: 0 | 1][] }
