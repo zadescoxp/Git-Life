@@ -7,7 +7,10 @@ export const CASINO = {
   practiceChips: 500,
   /** Out of chips? The house lends you a fresh stack, but not more often than this. */
   refillMinutes: 3,
-  /** What the computer players bring to the table. Each one brings its own amount in this range. */
+  /**
+   * What the computer players bring to the table. Each one brings its own amount in this range. At
+   * the dearest tables, where that wouldn't last, they bring up to twice what it takes to sit down.
+   */
   botChips: { from: 500, to: 1_000 },
   blackjack: {
     decks: 6,
@@ -48,6 +51,26 @@ export const CASINO = {
     pays: { seven: 300, planet: 120, bell: 40, cherry: 30, star: 12, gift: 10, cane: 5 },
     /** Cherries also pay when only one or two show. */
     cherries: [0, 2, 5],
+  },
+  arcade: {
+    /** Chips for one go. */
+    price: 10,
+    /** The best prize whose score you reached, highest first. */
+    prizes: {
+      tower: [[800, 80], [500, 50], [320, 30], [200, 15], [110, 5]],
+      meteor: [[1_200, 80], [900, 50], [650, 30], [450, 15], [280, 5]],
+      claw: [[1_500, 80], [1_100, 50], [800, 30], [550, 15], [350, 5]],
+    },
+    /** The most one player can win here in a day (UTC), so nobody can set a program to it and get rich. */
+    prizesPerDay: 500,
+    /** Seconds a game may fall behind the clock before it is stopped. */
+    patience: 10,
+  },
+  cruise: {
+    /** Chips to come aboard. The ticket lasts until you go ashore. */
+    fare: 500,
+    /** Hours a ticket waits for somebody who left without going ashore. */
+    ticketHours: 12,
   },
   /** Seconds. */
   time: { bet: 14, turn: 16, settle: 5, dealCard: 0.32, dealerCard: 0.95 },
