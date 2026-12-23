@@ -1,4 +1,4 @@
-import { createRng } from '@commit-city/shared';
+import { createRng, insideCasino } from '@commit-city/shared';
 import {
   Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter,
   RepeatWrapping, RGBAFormat, UnsignedByteType,
@@ -31,7 +31,7 @@ const SIZE = 1024;
 
 /**
  * Splats every lamp, window and string light onto a top-down map that all materials sample. The
- * city gets hundreds of coloured lights for the price of two texture reads.
+ * town gets hundreds of coloured lights for the price of two texture reads.
  */
 export function bakeLightMaps(lights: readonly BakedLight[], occluders: readonly Occluder[]) {
   const world = cityUniforms.uLightSize.value;
@@ -51,12 +51,14 @@ export function bakeLightMaps(lights: readonly BakedLight[], occluders: readonly
     const cz = toTexel(light.z);
     const rt = light.radius / texel;
     const core = light.radius * 0.3;
+    const indoors = insideCasino(light.x, light.z);
     for (let j = Math.max(0, Math.floor(cz - rt)); j <= Math.min(SIZE - 1, cz + rt); j++) {
       for (let i = Math.max(0, Math.floor(cx - rt)); i <= Math.min(SIZE - 1, cx + rt); i++) {
         const dx = (cx - i) * texel;
         const dz = (cz - j) * texel;
         const d = Math.hypot(dx, dz);
-        if (d >= light.radius) continue;
+        // Walls stop light: nothing indoors shines out, and nothing outdoors shines in.
+        if (d >= light.radius || insideCasino((i + 0.5) * texel - world / 2, (j + 0.5) * texel - world / 2) !== indoors) continue;
         const window = (1 - (d / light.radius) ** 2) ** 2;
         const s = (light.strength * window) / (1 + (d / core) ** 2);
         const k = j * SIZE + i;
