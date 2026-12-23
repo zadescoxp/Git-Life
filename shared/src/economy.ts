@@ -14,4 +14,11 @@ export const ECONOMY = {
     /** Counted contributions that earn half of `topChips`. Smaller means returns shrink sooner. */
     halfwayAt: 4_000,
   },
+  /**
+   * Once you have signed in, only recent days can still grow. Commits dated further back than this
+   * before your last visit add nothing, so nobody can fill in old years afterwards.
+   */
+  lateDays: 30,
+  /** Saved chips all gone? The house helps out with this much, this often. */
+  rescue: { chips: 200, hours: 24 },
 } as const;
