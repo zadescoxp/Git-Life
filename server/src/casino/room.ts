@@ -1,9 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
-  CASINO, distanceToRoad, MACHINES, machineSpot, PLACE, REACH, readClientMessage, seatSpot, TABLES,
+  CASINO, distanceToRoad, ECONOMY, MACHINES, machineSpot, PLACE, REACH, readClientMessage, seatSpot, TABLES,
   type CharacterId, type PlayerState, type PublicMachine, type PublicPerson, type Refusal, type ServerMessage,
 } from '@commit-city/shared';
-import { Bank, HOUSE } from './bank';
+import type { SavedPlayer } from '../accounts';
+import { Bank, HOUSE, type Entry } from './bank';
 import { Blackjack } from './blackjack';
 import { Bots, type Bot } from './bots';
 import { Shoe } from './shoe';
@@ -12,6 +13,7 @@ import { SlotMachine, type Spin } from './slots';
 const MINUTE = 60_000;
 /** How long someone's seat money and chips wait for them after the connection drops. */
 const KEEP_FOR = 30 * MINUTE;
+const RESCUE_EVERY = ECONOMY.rescue.hours * 60 * MINUTE;
 const MAX_PEOPLE = 100;
 /** Fast enough for anybody running, with room for a slow connection catching up. */
 const MAX_SPEED = 11;
@@ -20,9 +22,19 @@ const MESSAGES_PER_SECOND = 40;
 /** One browser. The room never sees the socket itself. */
 export type Line = { send(text: string): void; close(): void };
 
+/** Where saved chips come from, and where their moves are written down. */
+export type Vault = {
+  readonly saving: boolean;
+  enter(id: string, arrive: (player: SavedPlayer) => void): Promise<void>;
+  record(entry: Entry, player: string): void;
+};
+
 type Person = {
   id: string;
+  /** A guest's way back in, or for a signed-in player just a key nobody can send. */
   token: string;
+  /** Signed in with GitHub, so their chips are kept. */
+  saved: boolean;
   name: string;
   character: CharacterId;
   at: PlayerState;
@@ -47,9 +59,9 @@ export class Room {
   private moved = new Set<string>();
   private now: number;
 
-  constructor(private readonly clock: () => number = Date.now) {
+  constructor(private readonly clock: () => number = Date.now, private readonly vault?: Vault) {
     this.now = clock();
-    this.bank = new Bank(clock);
+    this.bank = new Bank(clock, (entry, player) => vault?.record(entry, player));
     this.machines = MACHINES.map((m) => new SlotMachine(m.id, this.bank));
     this.tables = new Map(TABLES.map((t) => [t.id, new Blackjack({
       id: t.id, min: t.min, max: t.max, bank: this.bank,
@@ -95,9 +107,28 @@ export class Room {
     if (list.length > 0) this.tellAll({ t: 'moves', list });
   }
 
-  /** A browser has connected. Returns what to do with its messages and when it goes away. */
-  connect(line: Line): { receive(raw: string): void; closed(): void } {
+  /** Adds chips to somebody who is here, once they have been written down. */
+  credit(id: string, chips: number) {
+    const p = this.people.get(id);
+    if (!p?.saved) return;
+    this.bank.adjust(id, chips);
+    this.tell(p, { t: 'chips', chips: this.bank.balance(id) });
+    for (const [t, table] of this.tables) if (table.seatOf(id) >= 0) this.dirty.add(t);
+  }
+
+  /** Hangs up on somebody who has signed out. Their browser comes back as whoever it is now. */
+  hangUp(id: string) {
+    this.people.get(id)?.line?.close();
+  }
+
+  /**
+   * A browser has connected. Returns what to do with its messages and when it goes away.
+   * `account` is who the server knows this browser belongs to; the browser itself can't say.
+   */
+  connect(line: Line, account: string | null = null): { receive(raw: string): void; closed(): void } {
     let me: Person | null = null;
+    let greeted = false;
+    let gone = false;
     let windowStart = this.clock();
     let count = 0;
     return {
@@ -112,8 +143,15 @@ export class Room {
           return;
         }
         if (message.t === 'hello') {
-          if (me) return;
-          me = this.welcome(line, message.token, message.character);
+          if (greeted) return;
+          greeted = true;
+          const { token, character } = message;
+          if (!account || !this.vault) me = this.welcome(line, token, character);
+          else {
+            this.vault.enter(account, (player) => {
+              if (!gone) me = this.welcome(line, null, character, player);
+            }).catch(() => line.close());
+          }
           return;
         }
         if (!me || me.line !== line) return;
@@ -122,6 +160,7 @@ export class Room {
         this.flush();
       },
       closed: () => {
+        gone = true;
         if (!me || me.line !== line) return;
         this.now = this.clock();
         me.line = null;
@@ -172,11 +211,13 @@ export class Room {
       case 'act': {
         const table = this.tableOf(p.id);
         if (!table) return 'notSeated';
+        if (m.t === 'bet' && m.amount > 0 && !this.safe(p)) return 'notSaving';
         return m.t === 'bet' ? table.bet(p.id, m.amount) : table.act(p.id, m.no, m.action);
       }
       case 'spin': {
         if (p.machine === null) return 'notSeated';
         if (this.now < p.nextSpin) return 'tooFast';
+        if (!this.safe(p)) return 'notSaving';
         const spin = this.machines[p.machine]!.spin(p.id, m.bet);
         if (typeof spin === 'string') return spin;
         p.nextSpin = this.now + CASINO.slots.spinSeconds * 1000;
@@ -189,9 +230,11 @@ export class Room {
         const betting = table?.seats[table.seatOf(p.id)];
         if (betting && (betting.bet > 0 || betting.hands.length > 0)) return 'notNow';
         if (this.bank.balance(p.id) >= TABLES[0]!.min) return 'stillHaveChips';
-        if (this.now < p.nextRefill) return 'tooFast';
-        p.nextRefill = this.now + CASINO.refillMinutes * MINUTE;
-        this.bank.move(HOUSE, p.id, CASINO.practiceChips, 'refill', p.id);
+        if (this.now < p.nextRefill) return p.saved ? 'rescueLater' : 'tooFast';
+        if (!this.safe(p)) return 'notSaving';
+        p.nextRefill = this.now + (p.saved ? RESCUE_EVERY : CASINO.refillMinutes * MINUTE);
+        if (p.saved) this.bank.move(HOUSE, p.id, ECONOMY.rescue.chips, 'rescue', '');
+        else this.bank.move(HOUSE, p.id, CASINO.practiceChips, 'refill', p.id);
         this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
         if (table) for (const [id, t] of this.tables) if (t === table) this.dirty.add(id);
         return null;
@@ -199,8 +242,13 @@ export class Room {
     }
   }
 
-  private welcome(line: Line, token: string | null, character: CharacterId): Person | null {
-    let p = token ? this.byToken.get(token) : undefined;
+  /** Saved chips are only at stake while they can be written down. */
+  private safe(p: Person) {
+    return !p.saved || this.vault!.saving;
+  }
+
+  private welcome(line: Line, token: string | null, character: CharacterId, player?: SavedPlayer): Person | null {
+    let p = player ? this.people.get(player.id) : token ? this.byToken.get(token) : undefined;
     if (p) {
       // The same visit opened twice. The newer window wins.
       if (p.line) {
@@ -209,6 +257,7 @@ export class Room {
         this.standUp(p);
       }
       p.line = line;
+      if (player) p.name = player.name;
       if (!this.sitting(p)) p.character = character;
     } else {
       if (this.size >= MAX_PEOPLE) {
@@ -216,21 +265,24 @@ export class Room {
         line.close();
         return null;
       }
-      const id = `p-${randomBytes(6).toString('hex')}`;
+      const id = player?.id ?? `p-${randomBytes(6).toString('hex')}`;
       p = {
-        id, token: randomBytes(32).toString('hex'), name: `Guest ${randomInt(1000, 10000)}`, character, line,
+        id, token: randomBytes(32).toString('hex'), saved: player !== undefined, name: player?.name ?? `Guest ${randomInt(1000, 10000)}`, character, line,
         at: { x: 0, y: 0, z: 0, yaw: Math.PI, speed: 0, grounded: true },
-        movedAt: 0, lostAt: 0, machine: null, nextSpin: 0, nextRefill: 0,
+        movedAt: 0, lostAt: 0, machine: null, nextSpin: 0, nextRefill: player && player.rescuedAt > 0 ? player.rescuedAt + RESCUE_EVERY : 0,
       };
       this.people.set(id, p);
       this.byToken.set(p.token, p);
-      this.bank.open(id);
-      this.bank.move(HOUSE, id, CASINO.practiceChips, 'practice', id);
+      if (player) this.bank.load(id, player.chips);
+      else {
+        this.bank.open(id);
+        this.bank.move(HOUSE, id, CASINO.practiceChips, 'practice', id);
+      }
     }
     // They start wherever their browser puts them, so the first move may be a long one.
     p.movedAt = 0;
     this.tell(p, {
-      t: 'welcome', id: p.id, token: p.token, name: p.name, chips: this.bank.balance(p.id),
+      t: 'welcome', id: p.id, token: p.saved ? null : p.token, saved: p.saved, name: p.name, chips: this.bank.balance(p.id),
       people: [...this.people.values()].filter((o) => o.line && o !== p).map((o) => this.publicPerson(o)),
       tables: [...this.tables.values()].map((t) => t.view()),
       machines: this.machines.map((m) => this.publicMachine(m.id)),
@@ -283,7 +335,8 @@ export class Room {
     if (this.tableOf(p.id)) return;
     this.people.delete(p.id);
     this.byToken.delete(p.token);
-    this.bank.close(p.id);
+    if (p.saved) this.bank.release(p.id);
+    else this.bank.close(p.id);
   }
 
   private publicPerson(p: Person): PublicPerson {
