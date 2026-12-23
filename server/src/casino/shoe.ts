@@ -3,6 +3,16 @@ import { DECK, type Card } from '@commit-city/shared';
 
 export type CardSource = { draw(): Card; endRound(): void };
 
+/** Decks shuffled together, every order as likely as any other. */
+export function shuffled(decks: number, random: (below: number) => number = randomInt): Card[] {
+  const cards = Array.from({ length: decks }, () => DECK).flat();
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [cards[i], cards[j]] = [cards[j]!, cards[i]!];
+  }
+  return cards;
+}
+
 /** Several decks shuffled together with the system's cryptographic random numbers. */
 export class Shoe implements CardSource {
   private cards: Card[] = [];
@@ -27,11 +37,6 @@ export class Shoe implements CardSource {
   }
 
   private shuffle() {
-    const cards = Array.from({ length: this.decks }, () => DECK).flat();
-    for (let i = cards.length - 1; i > 0; i--) {
-      const j = this.random(i + 1);
-      [cards[i], cards[j]] = [cards[j]!, cards[i]!];
-    }
-    this.cards = cards;
+    this.cards = shuffled(this.decks, this.random);
   }
 }
