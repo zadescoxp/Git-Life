@@ -130,6 +130,7 @@ function Controls() {
       <div><dt>Mouse</dt><dd>Look. Click once to start, Esc to stop</dd></div>
       <div><dt>Click</dt><dd>Throw a snowball (outside), or what you're holding</dd></div>
       <div><dt><kbd>E</kbd></dt><dd>Take a seat, get up, pick things up</dd></div>
+      <div><dt><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></dt><dd>At a table: the buttons that show these keys</dd></div>
       <div><dt><kbd>F</kbd></dt><dd>Slap a sticker on it</dd></div>
       <div><dt><kbd>R</kbd></dt><dd>Fall over, get up</dd></div>
       <div><dt><kbd>T</kbd></dt><dd>Day or night</dd></div>
