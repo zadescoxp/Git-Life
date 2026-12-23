@@ -1,8 +1,9 @@
-import { CASINO, slotPays, TABLES, type Action, type PublicSeat } from '@commit-city/shared';
+import { CASINO, ECONOMY, slotPays, TABLES, type Action, type PublicSeat } from '@commit-city/shared';
 import { useEffect, useRef, useState } from 'react';
 import { printSheet, symbolArea, SYMBOLS } from '../casino/print';
 import { connection } from '../net/connection';
 import { REST } from '../render/Slots';
+import { SIGN_IN, useAccount } from '../state/account';
 import { RESULT, useLive, type LiveTable } from '../state/live';
 
 const number = new Intl.NumberFormat('en');
@@ -228,7 +229,8 @@ function Pays() {
 
 /** Your chips. They come from the server, and nothing here can change them. */
 export function Purse() {
-  const { chips, name, status, seat } = useLive();
+  const { chips, name, status, seat, saved } = useLive();
+  const canSignIn = useAccount((s) => s.canSignIn);
   const spin = useLive((s) => s.spin);
   const [shown, setShown] = useState(chips);
   // Winnings show up when the reels have stopped, not before.
@@ -246,8 +248,9 @@ export function Purse() {
   return (
     <div className="purse">
       <strong>{number.format(shown)} chips</strong>
-      <span>{name}, playing with practice chips</span>
-      {broke && <button type="button" className="plain" onClick={() => connection.send({ t: 'refill' })}>Borrow {CASINO.practiceChips} more</button>}
+      <span>{saved ? `${name}, saved` : `${name}, playing with practice chips`}</span>
+      {broke && <button type="button" className="plain" onClick={() => connection.send({ t: 'refill' })}>{saved ? `Ask the house for ${ECONOMY.rescue.chips}` : `Borrow ${CASINO.practiceChips} more`}</button>}
+      {!saved && canSignIn && !seat && <a className="plain" href={SIGN_IN}>Sign in and play with my commits</a>}
     </div>
   );
 }
