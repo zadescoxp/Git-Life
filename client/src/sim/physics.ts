@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CITY, distanceToRoad, type PlayerState } from '@commit-city/shared';
+import { distanceToRoad, insideCasino, PLACE, type PlayerState } from '@commit-city/shared';
 import { angleDelta, LOCAL_ID, type PlayerStore } from '../state/players';
 import { stickers } from '../state/stickers';
 import type { WorldCollider } from '../theme/types';
@@ -36,7 +36,7 @@ type Folk = { body: RAPIER.RigidBody; collider: RAPIER.Collider; down: boolean; 
 export type Aim = { from: Vec; dir: Vec };
 
 /**
- * Everything that moves by force: you, the townsfolk, every present, toy and snowman. It takes
+ * Everything that moves by force: you, the passers-by, every present, toy and snowman. It takes
  * intent, returns a PlayerState, and never touches rendering.
  */
 export class CityPhysics {
@@ -117,6 +117,13 @@ export class CityPhysics {
     this.body.setTranslation(this.current, true);
   }
 
+  /** Puts down what you hold and gets up off the floor, ready to take a seat. */
+  settle() {
+    this.drop();
+    this.throwIn = -1;
+    this.velocity = { x: 0, y: 0, z: 0 };
+  }
+
   get flopped() {
     return this.flopping;
   }
@@ -161,7 +168,8 @@ export class CityPhysics {
       else this.held = this.reachable();
       if (this.held) this.held.collider.setCollisionGroups(groups(LAYER.held, LAYER.solid | LAYER.prop | LAYER.person));
     }
-    if (intent.throw && this.throwIn < 0) {
+    // No snow indoors, and nobody throws at the tables with empty hands.
+    if (intent.throw && this.throwIn < 0 && (this.held || !insideCasino(this.current.x, this.current.z))) {
       this.throwIn = RELEASE;
       if (me) me.motion.throwing = 0;
       const d = this.aim.dir;
@@ -227,7 +235,7 @@ export class CityPhysics {
     p.body.setAngvel({ x: dir.z * 6, y: 2, z: -dir.x * 6 }, true);
   }
 
-  /** Townsfolk use this to get their own back. */
+  /** Passers-by use this to get their own back. */
   throwAt(by: string, from: Vec, target: Vec) {
     const p = this.props.add({ kind: 'snowball', ...from }, true);
     p.thrownBy = by;
@@ -301,7 +309,7 @@ export class CityPhysics {
     const f = this.folk.get(id);
     const person = this.crowd?.people.get(id);
     const entry = this.store?.entries.get(id);
-    if (!f || !person || !entry || f.down) return;
+    if (!f || !person || !entry || f.down || entry.state.seat !== undefined) return;
     if ([...this.folk.values()].filter((o) => o.down).length >= MAX_DOWN) return;
     f.down = true;
     f.body.setEnabled(false);
@@ -360,9 +368,9 @@ export class CityPhysics {
     const next = { x: this.current.x + move.x, y: this.current.y + move.y, z: this.current.z + move.z };
 
     const r = Math.hypot(next.x, next.z);
-    if (r > CITY.edgeRadius) {
-      next.x *= CITY.edgeRadius / r;
-      next.z *= CITY.edgeRadius / r;
+    if (r > PLACE.edge) {
+      next.x *= PLACE.edge / r;
+      next.z *= PLACE.edge / r;
     }
     const wasGrounded = this.grounded;
     this.grounded = this.controller.computedGrounded() && this.velocity.y <= 0;
@@ -388,7 +396,7 @@ export class CityPhysics {
   private gripAt(pushing: boolean): number {
     if (!this.grounded) return 2.2;
     const { x, z } = this.current;
-    const road = this.snow > 0 && Math.hypot(x, z) > CITY.squareRadius && distanceToRoad(x, z) < 0.2;
+    const road = this.snow > 0 && !insideCasino(x, z) && distanceToRoad(x, z) < 0.2;
     if (road) return pushing ? 5.5 : 3.6;
     return pushing ? 10 : 11;
   }
@@ -441,7 +449,7 @@ export class CityPhysics {
       if (speed < (snowball ? 6 : 5.5) || (!snowball && p.age > 3)) continue;
       const reach = RADIUS + (snowball ? 0.26 : 0.55);
       for (const [id, { state }] of this.store.entries) {
-        if (id === p.thrownBy || this.isDown(id)) continue;
+        if (id === p.thrownBy || this.isDown(id) || state.seat !== undefined) continue;
         const { x, y, z } = p.to.p;
         if (y < state.y || y > state.y + 2.1 || Math.hypot(x - state.x, z - state.z) > reach) continue;
         const k = Math.min(0.85, snowball ? 0.24 : 0.1 + p.mass * 0.09);
