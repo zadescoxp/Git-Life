@@ -21,6 +21,8 @@ export const MODE = {
   beacon: 6,
   /** Poster chrome, tinted by the vertex colour. */
   chrome: 7,
+  /** Car paint: the colour with the sky lying along it. */
+  paint: 8,
 } as const;
 
 export type PartOptions = {
