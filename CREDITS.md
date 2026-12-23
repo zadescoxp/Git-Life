@@ -30,7 +30,10 @@ The square takes its layout ideas from the Place du Casino in Monte Carlo. The b
 | Library | Licence |
 |---|---|
 | fastify | MIT |
+| @fastify/cookie | MIT |
 | @fastify/rate-limit | MIT |
 | @fastify/static | MIT |
 | @fastify/websocket | MIT |
+| @electric-sql/pglite | Apache-2.0 |
+| pg | MIT |
 | tsx | MIT |
