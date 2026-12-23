@@ -1,5 +1,5 @@
 /** What the server says about a GitHub username. Read-only: looking someone up never claims anything. */
-export type PlotPreview = {
+export type ChipPreview = {
   /** Spelled the way GitHub spells it. */
   username: string;
   /** Year they joined GitHub. */
@@ -8,9 +8,7 @@ export type PlotPreview = {
   contributions: number;
   /** What is left after the daily limit. */
   counted: number;
-  coins: { welcome: number; earned: number; total: number };
-  /** How many floors their skyscraper would have, for `homeColliders` and the model. */
-  towerFloors: number;
+  chips: { welcome: number; earned: number; total: number };
 };
 
 export const LOOKUP_ERRORS = ['badName', 'notFound', 'tooMany', 'githubBusy', 'githubDown', 'notSetUp'] as const;
