@@ -1,30 +1,36 @@
-import { avenueAngle, CITY, RING_ROADS } from '@commit-city/shared';
+import { CASINO, PLACE } from '@commit-city/shared';
 import { useEffect, useRef } from 'react';
 import { ROSTER } from '../characters/roster';
-import type { Resident } from '../mock/residents';
 import { frameStats } from '../render/StatsProbe';
 import { LOCAL_ID, players } from '../state/players';
 import { usePreview } from '../state/preview';
 import { useUi, type HourName, type Quality } from '../state/ui';
 import { STICKER_GRID, stickerSheet } from '../toys/stickers';
-import { LookupForm, Purse, Receipt } from './Lookup';
+import { CAFE, HOTEL } from '../world/hotels';
+import { CAFE_AT, HOTEL_AT } from '../world/square';
+import { useLive } from '../state/live';
+import { Connection, Notice, Purse, SeatPanel } from './Casino';
+import { LookupForm, Receipt } from './Lookup';
 
-export function Hud({ residents, greeting, address }: { residents: readonly Resident[]; greeting: string; address: string }) {
+export function Hud({ greeting }: { greeting: string }) {
   const started = useUi((s) => s.started);
   const showStats = useUi((s) => s.showStats);
+  const seated = useLive((s) => s.seat !== null);
   return (
     <div className="hud">
       {started ? (
         <>
-          <StreetSign />
+          <PlaceSign />
           <Purse />
-          <MiniMap residents={residents} />
-          <HomePlate />
-          <Hands />
+          {!seated && <MiniMap />}
+          {!seated && <Hands />}
+          <SeatPanel />
+          <Notice />
+          <Connection />
           <SettingsButton />
         </>
       ) : (
-        <Welcome greeting={greeting} address={address} />
+        <Welcome greeting={greeting} />
       )}
       {showStats && <Stats />}
       <Settings />
@@ -32,7 +38,7 @@ export function Hud({ residents, greeting, address }: { residents: readonly Resi
   );
 }
 
-function Welcome({ greeting, address }: { greeting: string; address: string }) {
+function Welcome({ greeting }: { greeting: string }) {
   const start = useUi((s) => s.start);
   const lookup = usePreview((s) => s.lookup);
   const clear = usePreview((s) => s.clear);
@@ -40,9 +46,9 @@ function Welcome({ greeting, address }: { greeting: string; address: string }) {
     return (
       <section className="welcome candy">
         <div className="paper">
-          <Receipt preview={lookup.preview} address={address} />
-          <button type="button" className="enter" onClick={start}>Walk into town</button>
-          <p className="small">This is a preview. Nothing is saved or claimed.</p>
+          <Receipt preview={lookup.preview} />
+          <p>These become yours once you can sign in with GitHub, which is the next thing being built. Until then everyone plays with {CASINO.practiceChips} practice chips.</p>
+          <button type="button" className="enter" onClick={start}>Walk in</button>
           <button type="button" className="plain" onClick={clear}>Look up someone else</button>
         </div>
       </section>
@@ -53,9 +59,9 @@ function Welcome({ greeting, address }: { greeting: string; address: string }) {
       <div className="paper">
         <Title />
         <p>{greeting}</p>
-        <LookupForm />
         <Picker />
-        <button type="button" className="plain" onClick={start}>Walk in as a guest</button>
+        <button type="button" className="enter" onClick={start}>Play with {CASINO.practiceChips} practice chips</button>
+        <LookupForm />
         <details>
           <summary>Controls</summary>
           <Controls />
@@ -69,11 +75,11 @@ function Welcome({ greeting, address }: { greeting: string; address: string }) {
 function Title() {
   const lines = [
     { id: 'arch-1', d: 'M 22 112 Q 210 52 398 112', words: 'COMMIT', size: 78 },
-    { id: 'arch-2', d: 'M 60 180 Q 210 128 360 180', words: 'CITY', size: 84 },
+    { id: 'arch-2', d: 'M 34 182 Q 210 128 386 182', words: 'CASINO', size: 78 },
   ];
   return (
     <h1 className="title">
-      <span className="sr-only">Commit City</span>
+      <span className="sr-only">Commit Casino</span>
       <svg viewBox="0 0 420 192" aria-hidden="true">
         <defs>{lines.map((l) => <path key={l.id} id={l.id} d={l.d} />)}</defs>
         {([['title-edge', 8], ['title-block', 6], ['title-face', 0]] as const).flatMap(([layer, depth]) =>
@@ -90,7 +96,7 @@ function Title() {
   );
 }
 
-/** The person standing in the street changes as you choose, so there is no separate preview. */
+/** The person standing in the square changes as you choose, so there is no separate preview. */
 function Picker() {
   const character = useUi((s) => s.character);
   const setCharacter = useUi((s) => s.setCharacter);
@@ -117,8 +123,8 @@ function Controls() {
       <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk, <kbd>Shift</kbd> to run</dd></div>
       <div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
       <div><dt>Mouse</dt><dd>Look. Click once to start, Esc to stop</dd></div>
-      <div><dt>Click</dt><dd>Throw a snowball, or what you're holding</dd></div>
-      <div><dt><kbd>E</kbd></dt><dd>Pick up, put down</dd></div>
+      <div><dt>Click</dt><dd>Throw a snowball (outside), or what you're holding</dd></div>
+      <div><dt><kbd>E</kbd></dt><dd>Take a seat, get up, pick things up</dd></div>
       <div><dt><kbd>F</kbd></dt><dd>Slap a sticker on it</dd></div>
       <div><dt><kbd>R</kbd></dt><dd>Fall over, get up</dd></div>
       <div><dt><kbd>T</kbd></dt><dd>Day or night</dd></div>
@@ -144,37 +150,21 @@ function Hands() {
         <canvas key={sticker} ref={canvas} width="144" height="144" role="img" aria-label="Next sticker" />
         <kbd>F</kbd>
       </div>
-      <div className="hint" role="status">{hint && <span>{hint.startsWith('Pick') && <kbd>E</kbd>}{hint}</span>}</div>
+      <div className="hint" role="status">{hint && <span>{!hint.startsWith('Click') && <kbd>E</kbd>}{hint}</span>}</div>
     </>
   );
 }
 
-function StreetSign() {
-  const street = useUi((s) => s.street);
+function PlaceSign() {
+  const place = useUi((s) => s.place);
   return (
-    <div className="street-sign" role="status" aria-label="Current street">
-      <span key={street}>{street}</span>
+    <div className="street-sign" role="status" aria-label="Where you are">
+      <span key={place}>{place}</span>
     </div>
   );
 }
 
-function HomePlate() {
-  const nearby = useUi((s) => s.nearby);
-  if (!nearby) return null;
-  return (
-    <div className="home-plate" key={nearby.address}>
-      <strong>{nearby.title}</strong>
-      <span>{nearby.address}</span>
-      <span>{nearby.detail}</span>
-    </div>
-  );
-}
-
-const TIER_FILL: Record<string, string> = {
-  mudHut: '#d98a5b', cabin: '#c06a3a', smallHouse: '#ff7f6b', largeHouse: '#7fb4f0', apartment: '#ff7fae', skyscraper: '#7a4fe0',
-};
-
-function MiniMap({ residents }: { residents: readonly Resident[] }) {
+function MiniMap() {
   const me = useRef<SVGGElement>(null);
   useEffect(() => {
     let frame = 0;
@@ -186,26 +176,22 @@ function MiniMap({ residents }: { residents: readonly Resident[] }) {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, []);
-  const mine = residents.find((r) => r.isMe);
+  const { room, loop, round, edge } = PLACE;
+  const block = (at: { x: number; z: number }, size: { hw: number; hz: number }) => <rect x={at.x - size.hz} y={at.z - size.hw} width={size.hz * 2} height={size.hw * 2} rx="2" className="map-building" />;
   return (
-    <svg className="map" viewBox="-170 -170 340 340" role="img" aria-label="Map of the city. The gold ring marks your home.">
-      <circle r="164" className="map-land" />
+    <svg className="map" viewBox="-88 -88 176 176" role="img" aria-label="Map of the square. The casino is in the middle, with the sea to the north.">
+      <circle r={edge} className="map-land" />
+      <path d={`M ${-Math.sqrt(edge ** 2 - 67 ** 2)} -67 A ${edge} ${edge} 0 0 1 ${Math.sqrt(edge ** 2 - 67 ** 2)} -67 Z`} className="map-sea" />
       <g className="map-road">
-        {RING_ROADS.map((r) => <circle key={r.radius} r={r.radius} />)}
-        {Array.from({ length: CITY.avenueCount }, (_, k) => {
-          const a = avenueAngle(k);
-          const c = Math.cos(a);
-          const s = Math.sin(a);
-          return <line key={k} x1={c * 20} y1={s * 20} x2={c * CITY.avenueEnd} y2={s * CITY.avenueEnd} />;
-        })}
+        <rect x={loop.x - loop.hx} y={loop.z - loop.hz} width={loop.hx * 2} height={loop.hz * 2} rx={loop.corner} />
+        <circle cx={round.x} cy={round.z} r={round.radius} />
+        <line x1="0" y1={round.z + round.radius} x2="0" y2="82" />
       </g>
-      <circle r={CITY.squareRadius} className="map-square" />
-      <path d="M0 -15 L10 9 L-10 9 Z" className="map-tree" />
-      {residents.map(({ plot, tier }) => (
-        <rect key={plot.id} x="-5" y="-5" width="10" height="10" rx="2" fill={tier ? TIER_FILL[tier] : 'none'} className={tier ? undefined : 'map-empty'} transform={`translate(${plot.x.toFixed(1)} ${plot.z.toFixed(1)}) rotate(${((-plot.yaw * 180) / Math.PI).toFixed(0)})`} />
-      ))}
-      {mine && <circle cx={mine.plot.x} cy={mine.plot.z} r="12" className="map-mine" />}
-      <g ref={me}><path d="M0 -14 L10 11 L0 5 L-10 11 Z" className="map-me" /></g>
+      {block(HOTEL_AT, HOTEL)}
+      {block(CAFE_AT, CAFE)}
+      <rect x={room.x - room.hx} y={room.z - room.hz} width={room.hx * 2} height={room.hz * 2} rx="3" className="map-casino" />
+      <path d={`M ${round.x} ${round.z - 9} l6 13 h-12 Z`} className="map-tree" />
+      <g ref={me}><path d="M0 -8 L6 7 L0 3 L-6 7 Z" className="map-me" /></g>
     </svg>
   );
 }
@@ -229,7 +215,7 @@ function SettingsButton() {
 }
 
 const QUALITY_NOTES: Record<Quality, string> = {
-  low: 'Fewer snowflakes, simpler shadows, no chimney smoke',
+  low: 'Fewer snowflakes, simpler shadows, plainer models',
   medium: 'A balance for most laptops',
   high: 'Everything on, for Apple silicon or a dedicated graphics card',
 };
@@ -268,7 +254,7 @@ function Settings() {
           <span>Show frame rate</span>
         </label>
         <Controls />
-        <button type="button" className="enter" onClick={() => toggleSettings(false)}>Back to the city</button>
+        <button type="button" className="enter" onClick={() => toggleSettings(false)}>Back to the game</button>
       </div>
     </div>
   );
