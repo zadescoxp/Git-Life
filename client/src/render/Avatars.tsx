@@ -1,4 +1,4 @@
-import { CHARACTER_IDS, distanceToRoad, insideCasino } from '@commit-city/shared';
+import { CHARACTER_IDS, distanceToRoad, indoors, onCruise } from '@commit-city/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import {
@@ -113,7 +113,7 @@ export function Avatars({ physics, footprints, distance }: { physics: CityPhysic
     const time = cityUniforms.uTime.value;
     // A light wind that swings round and comes in gusts.
     const gust = 0.6 + 0.4 * Math.sin(time * 0.37) + 0.5 * Math.max(0, Math.sin(time * 0.9 + 1.3));
-    const calm = insideCasino(camera.position.x, camera.position.z) ? 0.12 : 1;
+    const calm = indoors(camera.position.x, camera.position.z) ? 0.12 : 1;
     tmp.wind.x = Math.cos(time * 0.07 + 0.8) * gust * 1.6 * calm;
     tmp.wind.z = Math.sin(time * 0.07 + 0.8) * gust * 1.6 * calm;
     for (const m of models.flat()) m.mesh.count = 0;
@@ -159,7 +159,7 @@ export function Avatars({ physics, footprints, distance }: { physics: CityPhysic
     if (person.steps === prints.steps) return;
     prints.steps = person.steps;
     if (person.ragdoll || !state.grounded || state.speed < 0.6 || state.y > 0.1) return;
-    if (insideCasino(state.x, state.z) || distanceToRoad(state.x, state.z) < 2.8) return;
+    if (indoors(state.x, state.z) || onCruise(state.x, state.z) || distanceToRoad(state.x, state.z) < 2.8) return;
     const side = person.steps % 2 === 0 ? 0.11 : -0.11;
     const [fx, fz] = [Math.sin(state.yaw), Math.cos(state.yaw)];
     tmp.p.set(state.x + fz * side, 0.025, state.z - fx * side);
