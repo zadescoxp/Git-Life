@@ -1,7 +1,9 @@
 import { cleanUsername, type LookupFailure } from '@commit-city/shared';
 import rateLimit from '@fastify/rate-limit';
 import serveFiles from '@fastify/static';
+import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { Room } from './casino/room';
 import { LookupError, STATUS } from './errors';
 import { Previews, type HistorySource } from './previews';
 
@@ -48,6 +50,21 @@ export async function createApp({ source, files, lookupsPerMinute = 20, trustPro
       return previews.get(username);
     },
   );
+  await app.register(websocket, { options: { maxPayload: 1024 } });
+  const room = new Room();
+  app.get('/api/live', { websocket: true, config: { rateLimit: { max: 40, timeWindow: 60_000 } } }, (socket) => {
+    const visit = room.connect({
+      // Someone whose connection has stalled misses updates instead of filling the server's memory.
+      send: (text) => void (socket.readyState === socket.OPEN && socket.bufferedAmount < 1_000_000 && socket.send(text)),
+      close: () => socket.close(),
+    });
+    socket.on('message', (data, isBinary) => (isBinary ? socket.close() : visit.receive(String(data))));
+    socket.on('close', visit.closed);
+    socket.on('error', () => socket.close());
+  });
+  const beats = [setInterval(() => room.tick(), 100), setInterval(() => room.sendMoves(), 80)];
+  app.addHook('onClose', () => beats.forEach(clearInterval));
+
   app.get('/api/health', () => ({ ok: true }));
 
   if (files) await app.register(serveFiles, { root: files });
