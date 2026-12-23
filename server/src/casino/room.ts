@@ -1,0 +1,318 @@
+import { randomBytes, randomInt } from 'node:crypto';
+import {
+  CASINO, distanceToRoad, MACHINES, machineSpot, PLACE, REACH, readClientMessage, seatSpot, TABLES,
+  type CharacterId, type PlayerState, type PublicMachine, type PublicPerson, type Refusal, type ServerMessage,
+} from '@commit-city/shared';
+import { Bank, HOUSE } from './bank';
+import { Blackjack } from './blackjack';
+import { Bots, type Bot } from './bots';
+import { Shoe } from './shoe';
+import { SlotMachine, type Spin } from './slots';
+
+const MINUTE = 60_000;
+/** How long someone's seat money and chips wait for them after the connection drops. */
+const KEEP_FOR = 30 * MINUTE;
+const MAX_PEOPLE = 100;
+/** Fast enough for anybody running, with room for a slow connection catching up. */
+const MAX_SPEED = 11;
+const MESSAGES_PER_SECOND = 40;
+
+/** One browser. The room never sees the socket itself. */
+export type Line = { send(text: string): void; close(): void };
+
+type Person = {
+  id: string;
+  token: string;
+  name: string;
+  character: CharacterId;
+  at: PlayerState;
+  movedAt: number;
+  line: Line | null;
+  lostAt: number;
+  machine: number | null;
+  nextSpin: number;
+  nextRefill: number;
+};
+
+/** The live casino: who is here, where they are, and every message that comes in. */
+export class Room {
+  readonly bank: Bank;
+  readonly tables: Map<string, Blackjack>;
+  readonly bots: Bots;
+  private readonly machines: SlotMachine[];
+  private readonly atMachine = new Map<number, { id: string; name: string; character: CharacterId; bot: boolean }>();
+  private readonly people = new Map<string, Person>();
+  private readonly byToken = new Map<string, Person>();
+  private readonly dirty = new Set<string>();
+  private moved = new Set<string>();
+  private now: number;
+
+  constructor(private readonly clock: () => number = Date.now) {
+    this.now = clock();
+    this.bank = new Bank(clock);
+    this.machines = MACHINES.map((m) => new SlotMachine(m.id, this.bank));
+    this.tables = new Map(TABLES.map((t) => [t.id, new Blackjack({
+      id: t.id, min: t.min, max: t.max, bank: this.bank,
+      shoe: new Shoe(CASINO.blackjack.decks, CASINO.blackjack.reshuffleAt),
+      changed: () => this.dirty.add(t.id),
+      freed: (id) => this.bots.freed(id),
+    }, this.now)]));
+    this.bots = new Bots({
+      bank: this.bank,
+      tables: TABLES.map((t) => ({ table: this.tables.get(t.id)!, min: t.min, max: t.max })),
+      machines: this.machines,
+      playerAt: (m) => this.atMachine.get(m)?.id ?? null,
+      sitAt: (m, bot) => this.setMachine(m, bot ? { id: bot.id, name: bot.name, character: bot.character, bot: true } : null),
+      spun: (m, bot, spin) => this.showSpin(m, bot, spin),
+    });
+    this.bots.fill(this.now);
+  }
+
+  get size() {
+    return [...this.people.values()].filter((p) => p.line).length;
+  }
+
+  /** Runs the tables. Call it about ten times a second. With nobody watching, the room stands still. */
+  tick() {
+    this.now = this.clock();
+    for (const p of [...this.people.values()]) if (!p.line && this.now - p.lostAt > KEEP_FOR) this.forget(p);
+    if (this.size === 0) return;
+    this.bots.tick(this.now);
+    for (const table of this.tables.values()) table.tick(this.now);
+    this.flush();
+  }
+
+  /** Sends out where everybody has moved to. */
+  sendMoves() {
+    if (this.moved.size === 0) return;
+    const list: Extract<ServerMessage, { t: 'moves' }>['list'] = [];
+    const cm = (n: number) => Math.round(n * 100) / 100;
+    for (const id of this.moved) {
+      const p = this.people.get(id);
+      if (p?.line) list.push([id, cm(p.at.x), cm(p.at.y), cm(p.at.z), cm(p.at.yaw), cm(p.at.speed), p.at.grounded ? 1 : 0]);
+    }
+    this.moved = new Set();
+    if (list.length > 0) this.tellAll({ t: 'moves', list });
+  }
+
+  /** A browser has connected. Returns what to do with its messages and when it goes away. */
+  connect(line: Line): { receive(raw: string): void; closed(): void } {
+    let me: Person | null = null;
+    let windowStart = this.clock();
+    let count = 0;
+    return {
+      receive: (raw) => {
+        this.now = this.clock();
+        if (this.now - windowStart > 1000) [windowStart, count] = [this.now, 0];
+        count += 1;
+        const message = readClientMessage(raw);
+        // The game never sends rubbish or this much, so whoever does is not playing the game.
+        if (!message || count > MESSAGES_PER_SECOND) {
+          line.close();
+          return;
+        }
+        if (message.t === 'hello') {
+          if (me) return;
+          me = this.welcome(line, message.token, message.character);
+          return;
+        }
+        if (!me || me.line !== line) return;
+        const no = this.handle(me, message);
+        if (no) this.tell(me, { t: 'no', reason: no });
+        this.flush();
+      },
+      closed: () => {
+        if (!me || me.line !== line) return;
+        this.now = this.clock();
+        me.line = null;
+        me.lostAt = this.now;
+        this.standUp(me);
+        this.tellAll({ t: 'gone', id: me.id });
+        this.flush();
+      },
+    };
+  }
+
+  private handle(p: Person, m: Exclude<ReturnType<typeof readClientMessage>, null | { t: 'hello' }>): Refusal | null {
+    switch (m.t) {
+      case 'move':
+        this.move(p, m.at);
+        return null;
+      case 'character':
+        if (this.sitting(p)) return 'notNow';
+        p.character = m.character;
+        this.tellAll({ t: 'person', person: this.publicPerson(p) });
+        return null;
+      case 'sit': {
+        const table = this.tables.get(m.table);
+        if (!table || !(m.seat in table.seats)) return 'notAllowed';
+        if (this.sitting(p)) return 'notNow';
+        const spot = seatSpot(TABLES.find((t) => t.id === m.table)!, m.seat);
+        if (Math.hypot(p.at.x - spot.x, p.at.z - spot.z) > REACH) return 'tooFar';
+        const no = table.sit({ id: p.id, name: p.name, character: p.character, bot: false }, m.seat);
+        if (!no) p.at = { ...p.at, ...spot, speed: 0 };
+        return no;
+      }
+      case 'machine': {
+        const machine = MACHINES[m.machine];
+        if (!machine) return 'notAllowed';
+        if (this.sitting(p)) return 'notNow';
+        const spot = machineSpot(machine);
+        if (Math.hypot(p.at.x - spot.x, p.at.z - spot.z) > REACH) return 'tooFar';
+        if (this.atMachine.has(m.machine)) return 'taken';
+        p.machine = m.machine;
+        p.at = { ...p.at, ...spot, speed: 0 };
+        this.setMachine(m.machine, { id: p.id, name: p.name, character: p.character, bot: false });
+        return null;
+      }
+      case 'leave':
+        this.standUp(p);
+        return null;
+      case 'bet':
+      case 'act': {
+        const table = this.tableOf(p.id);
+        if (!table) return 'notSeated';
+        return m.t === 'bet' ? table.bet(p.id, m.amount) : table.act(p.id, m.no, m.action);
+      }
+      case 'spin': {
+        if (p.machine === null) return 'notSeated';
+        if (this.now < p.nextSpin) return 'tooFast';
+        const spin = this.machines[p.machine]!.spin(p.id, m.bet);
+        if (typeof spin === 'string') return spin;
+        p.nextSpin = this.now + CASINO.slots.spinSeconds * 1000;
+        this.showSpin(p.machine, p, spin);
+        this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
+        return null;
+      }
+      case 'refill': {
+        const table = this.tableOf(p.id);
+        const betting = table?.seats[table.seatOf(p.id)];
+        if (betting && (betting.bet > 0 || betting.hands.length > 0)) return 'notNow';
+        if (this.bank.balance(p.id) >= TABLES[0]!.min) return 'stillHaveChips';
+        if (this.now < p.nextRefill) return 'tooFast';
+        p.nextRefill = this.now + CASINO.refillMinutes * MINUTE;
+        this.bank.move(HOUSE, p.id, CASINO.practiceChips, 'refill', p.id);
+        this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
+        if (table) for (const [id, t] of this.tables) if (t === table) this.dirty.add(id);
+        return null;
+      }
+    }
+  }
+
+  private welcome(line: Line, token: string | null, character: CharacterId): Person | null {
+    let p = token ? this.byToken.get(token) : undefined;
+    if (p) {
+      // The same visit opened twice. The newer window wins.
+      if (p.line) {
+        p.line.send(JSON.stringify({ t: 'elsewhere' } satisfies ServerMessage));
+        p.line.close();
+        this.standUp(p);
+      }
+      p.line = line;
+      if (!this.sitting(p)) p.character = character;
+    } else {
+      if (this.size >= MAX_PEOPLE) {
+        line.send(JSON.stringify({ t: 'no', reason: 'full' } satisfies ServerMessage));
+        line.close();
+        return null;
+      }
+      const id = `p-${randomBytes(6).toString('hex')}`;
+      p = {
+        id, token: randomBytes(32).toString('hex'), name: `Guest ${randomInt(1000, 10000)}`, character, line,
+        at: { x: 0, y: 0, z: 0, yaw: Math.PI, speed: 0, grounded: true },
+        movedAt: 0, lostAt: 0, machine: null, nextSpin: 0, nextRefill: 0,
+      };
+      this.people.set(id, p);
+      this.byToken.set(p.token, p);
+      this.bank.open(id);
+      this.bank.move(HOUSE, id, CASINO.practiceChips, 'practice', id);
+    }
+    // They start wherever their browser puts them, so the first move may be a long one.
+    p.movedAt = 0;
+    this.tell(p, {
+      t: 'welcome', id: p.id, token: p.token, name: p.name, chips: this.bank.balance(p.id),
+      people: [...this.people.values()].filter((o) => o.line && o !== p).map((o) => this.publicPerson(o)),
+      tables: [...this.tables.values()].map((t) => t.view()),
+      machines: this.machines.map((m) => this.publicMachine(m.id)),
+    });
+    this.tellAll({ t: 'person', person: this.publicPerson(p) }, p);
+    return p;
+  }
+
+  /** Positions only decide who can reach a table. Impossible ones are ignored. */
+  private move(p: Person, at: PlayerState) {
+    if (this.sitting(p)) return;
+    if (Math.hypot(at.x, at.z) > PLACE.edge + 1 || at.y < -1 || at.y > 12 || !Number.isFinite(distanceToRoad(at.x, at.z))) return;
+    const seconds = (this.now - p.movedAt) / 1000;
+    if (p.movedAt > 0 && Math.hypot(at.x - p.at.x, at.z - p.at.z) > MAX_SPEED * Math.min(seconds, 3) + 1.5) return;
+    p.at = at;
+    p.movedAt = this.now;
+    this.moved.add(p.id);
+  }
+
+  private tableOf(id: string): Blackjack | null {
+    for (const t of this.tables.values()) if (t.seatOf(id) >= 0) return t;
+    return null;
+  }
+
+  private sitting(p: Person) {
+    return p.machine !== null || this.tableOf(p.id) !== null;
+  }
+
+  private standUp(p: Person) {
+    this.tableOf(p.id)?.leave(p.id);
+    if (p.machine !== null) {
+      this.setMachine(p.machine, null);
+      p.machine = null;
+    }
+    // Getting up puts you back on your feet a step away.
+    p.movedAt = 0;
+  }
+
+  private setMachine(id: number, player: PublicMachine['player']) {
+    if (player) this.atMachine.set(id, player);
+    else this.atMachine.delete(id);
+    this.tellAll({ t: 'machine', machine: this.publicMachine(id) });
+  }
+
+  private showSpin(machine: number, who: Pick<Person | Bot, 'id'>, { bet, stops, line, paid }: Spin) {
+    this.tellAll({ t: 'spun', machine, id: who.id, bet, stops, line, paid });
+  }
+
+  private forget(p: Person) {
+    if (this.tableOf(p.id)) return;
+    this.people.delete(p.id);
+    this.byToken.delete(p.token);
+    this.bank.close(p.id);
+  }
+
+  private publicPerson(p: Person): PublicPerson {
+    return { id: p.id, name: p.name, character: p.character, bot: false, at: p.at };
+  }
+
+  private publicMachine(id: number): PublicMachine {
+    return { id, player: this.atMachine.get(id) ?? null, stops: this.machines[id]!.stops };
+  }
+
+  /** Tables that changed go to everyone, and players there hear what they have left. */
+  private flush() {
+    for (const id of this.dirty) {
+      const table = this.tables.get(id)!;
+      this.tellAll({ t: 'table', table: table.view() });
+      for (const s of table.seats) {
+        const p = s && this.people.get(s.id);
+        if (p) this.tell(p, { t: 'chips', chips: this.bank.balance(p.id) });
+      }
+    }
+    this.dirty.clear();
+  }
+
+  private tell(p: Person, message: ServerMessage) {
+    p.line?.send(JSON.stringify(message));
+  }
+
+  private tellAll(message: ServerMessage, except?: Person) {
+    const text = JSON.stringify(message);
+    for (const p of this.people.values()) if (p !== except) p.line?.send(text);
+  }
+}
