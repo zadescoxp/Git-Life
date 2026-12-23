@@ -10,6 +10,8 @@ type LiveState = {
   status: Status;
   me: string | null;
   name: string;
+  /** Signed in, so the chips are kept. */
+  saved: boolean;
   chips: number;
   tables: Record<string, LiveTable>;
   machines: Record<number, PublicMachine>;
@@ -25,7 +27,7 @@ type LiveState = {
 };
 
 export const useLive = create<LiveState>(() => ({
-  status: 'off', me: null, name: '', chips: 0, tables: {}, machines: {}, people: {}, seat: null, spin: null, notice: null, offer: null,
+  status: 'off', me: null, name: '', saved: false, chips: 0, tables: {}, machines: {}, people: {}, seat: null, spin: null, notice: null, offer: null,
 }));
 
 export const SORRY: Record<Refusal, string> = {
@@ -40,6 +42,8 @@ export const SORRY: Record<Refusal, string> = {
   tooFast: 'Not so fast. Give it a moment.',
   full: 'The casino is full. Try again in a few minutes.',
   stillHaveChips: 'You still have chips to play with.',
+  rescueLater: 'The house helps once a day. New commits add chips too.',
+  notSaving: "Chips can't be saved right now, so bets are paused. Try again soon.",
 };
 
 export const RESULT: Record<HandResult, string> = { blackjack: 'Blackjack', win: 'Win', push: 'Push', lose: 'Lose', bust: 'Bust' };
@@ -77,7 +81,7 @@ export function receive(message: ServerMessage) {
   switch (message.t) {
     case 'welcome':
       placed({
-        status: 'on', me: message.id, name: message.name, chips: message.chips,
+        status: 'on', me: message.id, name: message.name, saved: message.saved, chips: message.chips,
         people: Object.fromEntries(message.people.map((p) => [p.id, p])),
         tables: Object.fromEntries(message.tables.map((t) => [t.id, { ...t, at }])),
         machines: Object.fromEntries(message.machines.map((m) => [m.id, m])),
