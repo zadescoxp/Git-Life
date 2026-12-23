@@ -1,4 +1,5 @@
-import { Color, DataTexture, HalfFloatType, RGBAFormat, Vector3, type Texture } from 'three';
+import { PLACE } from '@commit-city/shared';
+import { Color, DataTexture, HalfFloatType, RGBAFormat, Vector3, Vector4, type Texture } from 'three';
 
 function blankTexture(): Texture {
   const t = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
@@ -17,7 +18,7 @@ export const cityUniforms = {
   uLightMap: { value: blankTexture() },
   /** RG direction to the light, B contact shadow. */
   uLightDir: { value: blankTexture() },
-  uLightSize: { value: 380 },
+  uLightSize: { value: 230 },
   uLightGain: { value: 1 },
   uNoise: { value: blankTexture() },
   uSkyZenith: { value: new Color() },
@@ -33,6 +34,13 @@ export const cityUniforms = {
   /** Colour of surfaces in the light and out of it. Two flat tones do all the shading. */
   uLight: { value: new Color() },
   uShade: { value: new Color() },
+  /** Playing cards, reels, felt and signs. */
+  uPrint: { value: blankTexture() },
+  /** The casino's inside: middle and half size on the ground, and how high it goes. It has its own light. */
+  uRoom: { value: new Vector4(PLACE.room.x, PLACE.room.z, PLACE.room.hx + 0.3, PLACE.room.hz + 0.3) },
+  uRoomTop: { value: PLACE.room.height + 0.4 },
+  uRoomLight: { value: new Color().setRGB(1.12, 0.98, 0.84) },
+  uRoomShade: { value: new Color().setRGB(0.55, 0.37, 0.5) },
   /** 0 by day, 1 by night. */
   uNight: { value: 0 },
   uClouds: { value: blankTexture() },
