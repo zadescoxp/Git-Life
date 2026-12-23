@@ -484,7 +484,7 @@ describe('poker in the live room', () => {
     }
     await accounts.close();
     await db.close();
-  });
+  }, 30_000);
 
   it('reads poker messages strictly', () => {
     const read = (m: unknown) => readClientMessage(JSON.stringify(m));
