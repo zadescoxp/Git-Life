@@ -1,14 +1,14 @@
-import { cleanUsername, ECONOMY, SKYSCRAPER } from '@commit-city/shared';
+import { cleanUsername, ECONOMY } from '@commit-city/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
-import { earnedCoins, previewFor, towerFloors } from './coins';
+import { earnedChips, previewFor } from './chips';
 import { startFakeGitHub } from './demo/fake-github';
 import { LookupError } from './errors';
 import { GitHub, type GitHubHistory } from './github';
 import { Previews } from './previews';
 
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const { welcomeCoins, maxPerDay, topCoins, halfwayAt } = ECONOMY.starting;
+const { welcomeChips, maxPerDay, topChips, halfwayAt } = ECONOMY.starting;
 const history = (days: Record<string, number>, createdAt = '2024-01-10T00:00:00Z'): GitHubHistory => ({ login: 'someone', createdAt, days: new Map(Object.entries(days)) });
 
 let fake: Awaited<ReturnType<typeof startFakeGitHub>>;
@@ -31,10 +31,10 @@ describe('usernames', () => {
   });
 });
 
-describe('coins', () => {
-  it('gives someone new the welcome coins', () => {
+describe('chips from commits', () => {
+  it('gives someone new the welcome chips', () => {
     const p = previewFor(history({}), NOW);
-    expect(p).toMatchObject({ contributions: 0, counted: 0, coins: { welcome: welcomeCoins, earned: 0, total: welcomeCoins }, towerFloors: SKYSCRAPER.minFloors });
+    expect(p).toMatchObject({ contributions: 0, counted: 0, chips: { welcome: welcomeChips, earned: 0, total: welcomeChips } });
   });
   it('limits what one day can count for', () => {
     expect(previewFor(history({ '2025-05-01': 5_000, '2025-05-02': 3 }), NOW)).toMatchObject({ contributions: 5_003, counted: maxPerDay + 3 });
@@ -42,18 +42,14 @@ describe('coins', () => {
   it('ignores days before the account or in the future', () => {
     expect(previewFor(history({ '2010-05-01': 9, '2024-01-10': 1, '2027-06-01': 9 }), NOW).contributions).toBe(1);
   });
-  it('always goes up, in whole coins, by less and less', () => {
-    const steps = Array.from({ length: 40 }, (_, i) => earnedCoins(i * 1000));
+  it('always goes up, in whole chips, by less and less', () => {
+    const steps = Array.from({ length: 40 }, (_, i) => earnedChips(i * 1000));
     const gains = steps.slice(1).map((c, i) => c - steps[i]!);
     expect(steps.every(Number.isInteger)).toBe(true);
     expect(gains.every((g) => g > 0)).toBe(true);
     expect(gains.every((g, i) => i === 0 || g <= gains[i - 1]!)).toBe(true);
-    expect(earnedCoins(halfwayAt)).toBe(topCoins / 2);
-    expect(earnedCoins(1e9)).toBeLessThanOrEqual(topCoins);
-  });
-  it('keeps towers inside the range the city can draw', () => {
-    expect(towerFloors(0)).toBe(SKYSCRAPER.minFloors);
-    expect(towerFloors(1e9)).toBe(SKYSCRAPER.maxFloors);
+    expect(earnedChips(halfwayAt)).toBe(topChips / 2);
+    expect(earnedChips(1e9)).toBeLessThanOrEqual(topChips);
   });
 });
 
@@ -67,7 +63,7 @@ describe('asking GitHub', () => {
     const p = previewFor(await github().history('demo-bot'), NOW);
     const days = Math.round((NOW - Date.parse('2024-01-01T10:00:00Z')) / 86_400_000) + 2;
     expect(p.counted).toBeLessThanOrEqual(days * maxPerDay);
-    expect(p.coins.total).toBeLessThan(welcomeCoins + topCoins * 0.8);
+    expect(p.chips.total).toBeLessThan(welcomeChips + topChips * 0.8);
   });
   it('tells each kind of trouble apart', async () => {
     expect(await failure(github().history('nobody-here'))).toBe('notFound');
@@ -116,7 +112,7 @@ describe('the server', () => {
     const app = await createApp({ source: github() });
     const ok = await app.inject('/api/preview/demo-busy');
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().coins.total).toBeGreaterThan(welcomeCoins);
+    expect(ok.json().chips.total).toBeGreaterThan(welcomeChips);
     expect(ok.body).not.toContain('Bearer');
     const missing = await app.inject('/api/preview/nobody-here');
     expect([missing.statusCode, missing.json().error]).toEqual([404, 'notFound']);
@@ -132,6 +128,23 @@ describe('the server', () => {
     expect(third.statusCode).toBe(429);
     expect(third.json()).toMatchObject({ error: 'tooMany' });
     expect(third.json().retryAfter).toBeGreaterThan(0);
+    await app.close();
+  });
+});
+
+describe('live connection', () => {
+  it('lets a browser in over a real socket and hangs up on nonsense', async () => {
+    const app = await createApp({ source: { history: () => Promise.reject(new LookupError('notFound', 'x')) } });
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    const socket = new WebSocket(`${address.replace('http', 'ws')}/api/live`);
+    const next = () => new Promise<Record<string, unknown>>((done) => socket.addEventListener('message', (e) => done(JSON.parse(String(e.data)) as Record<string, unknown>), { once: true }));
+    await new Promise((done) => socket.addEventListener('open', done, { once: true }));
+    const welcome = next();
+    socket.send(JSON.stringify({ t: 'hello', token: null, character: 'orbo' }));
+    expect(await welcome).toMatchObject({ t: 'welcome', chips: 500 });
+    const closed = new Promise((done) => socket.addEventListener('close', done, { once: true }));
+    socket.send('give me chips');
+    await closed;
     await app.close();
   });
 });
