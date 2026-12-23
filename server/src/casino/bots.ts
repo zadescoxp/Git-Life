@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
-import { CASINO, CHARACTER_IDS, type CharacterId, type PokerInfo, type PublicSeat } from '@commit-city/shared';
+import { CASINO, CHARACTER_IDS, MACHINES, onCruise, type CharacterId, type PokerInfo, type PublicSeat } from '@commit-city/shared';
+import type { Arcade } from './arcade';
 import { HOUSE, type Bank } from './bank';
 import type { Blackjack } from './blackjack';
 import type { Poker } from './poker';
@@ -7,7 +8,10 @@ import { pokerSense } from './poker-sense';
 import type { SlotMachine, Spin } from './slots';
 import { basicStrategy } from './strategy';
 
-const NAMES = ['Beep', 'Oolu', 'Tamsin 9', 'Quark', 'Mimmo', 'Zed', 'Ploof', 'Nova', 'Ixi', 'Borf', 'Kiki 7', 'Dax', 'Wub', 'Yula', 'Orrin', 'Fizz', 'Lunk', 'Pim', 'Sol', 'Echo', 'Gizmo', 'Rook', 'Tilly 4', 'Moxie', 'Bix', 'Juno', 'Klunk', 'Pogo', 'Vee', 'Snorri', 'Hush', 'Cosmo', 'Odd 1', 'Marbles'];
+const NAMES = ['Beep', 'Oolu', 'Tamsin 9', 'Quark', 'Mimmo', 'Zed', 'Ploof', 'Nova', 'Ixi', 'Borf', 'Kiki 7', 'Dax', 'Wub', 'Yula', 'Orrin', 'Fizz', 'Lunk', 'Pim', 'Sol', 'Echo', 'Gizmo', 'Rook', 'Tilly 4', 'Moxie', 'Bix', 'Juno', 'Klunk', 'Pogo', 'Vee', 'Snorri', 'Hush', 'Cosmo', 'Odd 1', 'Marbles', 'Tango', 'Zip', 'Nibs', 'Orla', 'Bosun 2', 'Kelp', 'Mags', 'Toot', 'Pearl', 'Skipper', 'Dotty', 'Yoyo', 'Radish', 'Boop', 'Hex', 'Clem', 'Vesper', 'Jelly 3'];
+/** Computer players at the slot machines of one casino, and in the arcade. */
+const AT_SLOTS = 3;
+const AT_ARCADE = 3;
 
 export type Bot = {
   id: string;
@@ -33,6 +37,7 @@ type BotsOptions = {
   tables: { table: Blackjack; min: number; max: number }[];
   poker: { table: Poker; info: PokerInfo }[];
   machines: SlotMachine[];
+  arcade: Arcade;
   /** Who is sitting at a slot machine, if anyone. */
   playerAt(machine: number): string | null;
   sitAt(machine: number, bot: Bot | null): void;
@@ -58,11 +63,12 @@ export class Bots {
     for (const { table, min, max } of this.o.tables) this.playTable(table, min, max, now);
     for (const { table, info } of this.o.poker) this.playPoker(table, info, now);
     for (const machine of this.o.machines) this.playSlots(machine, now);
+    this.playArcade(now);
   }
 
   /** Fills the room at once, so the first visitor doesn't walk into an empty casino. */
   fill(now: number) {
-    for (let i = 0; i < 24; i++) this.arrive(now);
+    for (let i = 0; i < 50; i++) this.arrive(now);
   }
 
   /** A table has let somebody go. If it was one of these, they go home. */
@@ -92,12 +98,23 @@ export class Bots {
       else table.buyIn(bot.id, Math.min(info.buyIn.max, this.o.bank.balance(bot.id)));
       return;
     }
-    const busy = this.o.machines.filter((m) => this.all.has(this.o.playerAt(m.id) ?? '')).length;
-    const free = this.o.machines.filter((m) => this.o.playerAt(m.id) === null);
-    if (busy < 3 && free.length > 4) {
+    for (const ship of [false, true]) {
+      const here = this.o.machines.filter((m) => onCruise(MACHINES[m.id]!.x, MACHINES[m.id]!.z) === ship);
+      const busy = here.filter((m) => this.all.has(this.o.playerAt(m.id) ?? '')).length;
+      const free = here.filter((m) => this.o.playerAt(m.id) === null);
+      if (busy >= (ship ? 2 : AT_SLOTS) || free.length < 4) continue;
       const bot = this.create(now, 0);
       if (bot) this.o.sitAt(free[randomInt(free.length)]!.id, bot);
+      return;
     }
+    const { cabinets } = this.o.arcade;
+    // Two cabinets have each game, and a person can always have one of them.
+    const free = cabinets.filter((c) => !c.player && cabinets.every((x) => x.game !== c.game || !x.player));
+    if (cabinets.filter((c) => c.player?.bot).length >= AT_ARCADE || free.length === 0) return;
+    const bot = this.create(now, 0);
+    if (!bot) return;
+    bot.roundsLeft = between(3, 7);
+    if (this.o.arcade.sit(free[randomInt(free.length)]!.id, { ...bot, bot: true }) !== null) this.retire(bot.id);
   }
 
   private create(now: number, atLeast: number): Bot | null {
@@ -117,7 +134,7 @@ export class Bots {
       seen: -1,
     };
     this.o.bank.open(bot.id);
-    this.o.bank.move(HOUSE, bot.id, between(Math.max(from, Math.min(atLeast, to)) / 10, to / 10) * 10, 'botStake', bot.id);
+    this.o.bank.move(HOUSE, bot.id, between(Math.max(from, atLeast) / 10, (atLeast > to ? atLeast * 2 : to) / 10) * 10, 'botStake', bot.id);
     this.all.set(bot.id, bot);
     return bot;
   }
@@ -198,6 +215,29 @@ export class Bots {
     }
     const { move, to } = pokerSense(table.hole(id), view, info.big, bot);
     if (table.act(id, no, move, to) !== null) table.act(id, no, view.turn!.call > 0 ? 'fold' : 'check');
+  }
+
+  private playArcade(now: number) {
+    const { arcade } = this.o;
+    for (const c of arcade.cabinets) {
+      const bot = this.all.get(c.player?.id ?? '');
+      if (!bot) continue;
+      if (c.run) {
+        // Some are good at it and some are not.
+        if (now >= bot.thinkAt) {
+          bot.thinkAt = now + 250;
+          arcade.drive(bot.id, 0.1 + bot.whim * 3, now);
+          if (!c.run) bot.thinkAt = now + between(4_000, 9_000);
+        }
+        continue;
+      }
+      if (now < bot.thinkAt) continue;
+      const crowded = arcade.cabinets.every((x) => x.game !== c.game || x.player);
+      if (bot.roundsLeft-- <= 0 || crowded || arcade.start(bot.id, now) !== null) {
+        arcade.leave(bot.id);
+        this.retire(bot.id);
+      }
+    }
   }
 
   private playSlots(machine: SlotMachine, now: number) {
