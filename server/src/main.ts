@@ -46,5 +46,5 @@ await app.listen({ port, host }).catch(async (error: unknown) => {
 });
 
 console.log(`Commit Casino server: http://${host}:${port}`);
-if (!clientId || !clientSecret) console.log('Signing in with GitHub is off. See "Set up GitHub sign-in" in README.md.');
+if (!clientId || !clientSecret) console.log('Signing in with GitHub is off. To connect it, stop the game and run: npm run setup');
 if (!token) console.log('No GitHub token, so looking up other usernames is off. See "Set up the username lookup" in README.md.');
