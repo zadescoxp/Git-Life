@@ -22,6 +22,9 @@ export type Motion = {
   slapping: number;
   /** Standing for a portrait. */
   posing: number;
+  /** On a stool, and how high that stool is. */
+  sitting: number;
+  seat: number;
   clock: number;
 };
 
@@ -66,7 +69,8 @@ export class Pose {
     const s = Math.sin(a.phase);
     const c = Math.cos(a.phase);
     const breath = Math.sin(a.clock * 1.7);
-    const idle = (1 - w) * ground;
+    const sat = a.sitting;
+    const idle = (1 - w) * ground * (1 - sat);
 
     const stride = mix(0.46, 0.92, r) * w * ground;
     const squat = a.squash * 0.75;
@@ -85,9 +89,12 @@ export class Pose {
         t -= idle * 0.12;
         k += idle * 0.2;
       }
-      turn(local[thigh]!, t, side * (0.1 * idle + 0.03), side * (0.05 + 0.05 * idle + a.posing * 0.05));
+      // On a stool: knees up and a little apart, feet on the ring.
+      t = mix(t, -1.32 + side * 0.05, sat);
+      k = mix(k, 1.5 - side * 0.12, sat);
+      turn(local[thigh]!, t, side * (0.1 * idle + 0.03 + 0.2 * sat), side * (0.05 + 0.05 * idle + a.posing * 0.05));
       turn(local[shin]!, k);
-      turn(local[foot]!, mix(-(t + k) * 0.72 + w * 0.22 * Math.max(0, -swing) * ground, 0.5, a.air));
+      turn(local[foot]!, mix(-(t + k) * 0.72 + w * 0.22 * Math.max(0, -swing) * ground, 0.5, a.air) + sat * 0.1);
       const [h, n, f] = [this.rig.pivot[thigh]!, this.rig.pivot[shin]!, this.rig.pivot[foot]!];
       return (h[1] - n[1]) * Math.cos(t) + (n[1] - f[1]) * Math.cos(t + k);
     };
@@ -95,10 +102,10 @@ export class Pose {
     const reachR = leg(-1, BONE.thighR, BONE.shinR, BONE.footR);
     const straight = this.rig.pivot[BONE.thighL]![1] - this.rig.pivot[BONE.footL]![1];
     const bounce = r * 0.055 * Math.abs(c) * ground;
-    const drop = Math.max(reachL, reachR) - straight + bounce;
+    const drop = mix(Math.max(reachL, reachR) - straight + bounce, a.seat + 0.1 - this.rig.pivot[BONE.hips]![1], sat);
 
     const twist = s * mix(0.1, 0.2, r) * w * ground;
-    const lean = mix(0.03, 0.2, r) * w + a.lean * 0.3 + a.squash * 0.35 + a.air * 0.06;
+    const lean = 0.2 * sat + mix(0.03, 0.2, r) * w + a.lean * 0.3 + a.squash * 0.35 + a.air * 0.06;
     turn(local[BONE.hips]!, lean * 0.35, -twist * 0.8, idle * 0.045 + a.bank * 0.35);
     turn(local[BONE.spine]!, lean * 0.4 + breath * 0.008 - idle * 0.02, twist * 0.6, -idle * 0.05 + a.bank * 0.25);
     turn(local[BONE.chest]!, lean * 0.4 + breath * 0.012 - idle * 0.035, twist * 1.1, -idle * 0.02 + a.bank * 0.15);
@@ -125,6 +132,11 @@ export class Pose {
       x = mix(x, -0.95, a.carrying);
       out = mix(out, 0.12, a.carrying);
       bend = mix(bend, -0.62, a.carrying);
+      // Forearms on the edge of the table, one hand busier than the other.
+      x = mix(x, -0.62 + breath * 0.012 + (side < 0 ? Math.sin(a.clock * 0.9) * 0.05 : 0), sat);
+      out = mix(out, 0.2, sat);
+      bend = mix(bend, -0.98, sat);
+      inward = mix(inward, 0.5, sat);
       if (side < 0 && a.throwing >= 0) {
         // Wind up behind the ear, then whip over the top.
         const t = a.throwing;
@@ -137,8 +149,9 @@ export class Pose {
       }
       if (side < 0 && a.slapping >= 0) {
         const on = smooth(0, 0.09, a.slapping) * (1 - smooth(0.2, 0.42, a.slapping));
-        x = mix(x, -1.5, on);
-        bend = mix(bend, -0.1, on);
+        x = mix(x, -1.35, on);
+        bend = mix(bend, -0.12, on);
+        inward = mix(inward, 0, on);
       }
       turn(local[upper]!, x, 0, side * out);
       turn(local[fore]!, bend, side * inward * 0.25, side * inward);
