@@ -1,4 +1,4 @@
-import { PLACE } from '@commit-city/shared';
+import { PLACE, SHIP } from '@commit-city/shared';
 import { Color, DataTexture, HalfFloatType, RGBAFormat, Vector3, Vector4, type Texture } from 'three';
 
 function blankTexture(): Texture {
@@ -38,6 +38,9 @@ export const cityUniforms = {
   uPrint: { value: blankTexture() },
   /** The casino's inside: middle and half size on the ground, and how high it goes. It has its own light. */
   uRoom: { value: new Vector4(PLACE.room.x, PLACE.room.z, PLACE.room.hx + 0.3, PLACE.room.hz + 0.3) },
+  /** The same for the ship's salon. */
+  uSalon: { value: new Vector4(SHIP.salon.x, SHIP.salon.z, SHIP.salon.hx + 0.2, SHIP.salon.hz + 0.2) },
+  uSalonTop: { value: SHIP.salon.height + 0.15 },
   uRoomTop: { value: PLACE.room.height + 0.4 },
   uRoomLight: { value: new Color().setRGB(1.12, 0.98, 0.84) },
   uRoomShade: { value: new Color().setRGB(0.55, 0.37, 0.5) },
