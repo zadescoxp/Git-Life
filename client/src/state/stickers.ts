@@ -19,7 +19,7 @@ export type Sticker = {
 
 export const STICKER_COUNT = 16;
 const LIMIT = 240;
-const KEY = 'commit-city:stickers';
+const KEY = 'commit-casino:stickers';
 
 function unturn(v: Vec, q: Turn): Vec {
   // Rotates by the inverse of q.
