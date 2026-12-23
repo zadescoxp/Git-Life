@@ -1,4 +1,4 @@
-import { beside, dealerSpot, MACHINES, machineSpot, PLACE, POKER, POKER_TABLES, pokerDealerSpot, pokerSpot, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLE, TABLES, type Spot } from '@commit-city/shared';
+import { beside, CABINETS, dealerSpot, GAMES, MACHINES, machineSpot, onCruise, PLACE, POKER, POKER_TABLES, pokerDealerSpot, pokerSpot, SEAT_ANGLES, seatSpot, SHIP, STOOL_HEIGHT, TABLE, TABLES, type Spot } from '@commit-city/shared';
 import { BufferAttribute, BufferGeometry, PlaneGeometry } from 'three';
 import { AREA, FELT, onto } from '../casino/print';
 import { printed, REEL } from '../casino/reels';
@@ -6,6 +6,7 @@ import { GeoBuilder, MODE, type PartOptions } from '../gfx/geo';
 import type { InstanceItem } from '../gfx/instances';
 import { LIGHT, PALETTE as P } from '../gfx/palette';
 import type { SceneParts, SetSpec } from '../theme/types';
+import { arcadeCabinet, cabinetPrints } from './arcade';
 import { column, cornice, lathe, pane, wallPanels } from './architecture';
 
 const { room } = PLACE;
@@ -15,6 +16,8 @@ const chrome: PartOptions = { mode: MODE.chrome };
 const lampOf = (glow: number): PartOptions => ({ mode: MODE.lamp, glow });
 const COLUMNS = [-1, 1].flatMap((s) => [-11, -3.5, 4, 11].map((z) => [s * 14.6, z] as const));
 export const BAR = { x: 0, z: room.z - HZ + 3.1, hw: 6.4 } as const;
+/** The boards over the arcade. */
+export const BOARD = { w: 6.2, y: 4.35, out: 0.34 } as const;
 export const BARTENDER: Spot = { x: 1.2, z: BAR.z - 0.95, yaw: 0 };
 const CHANDELIERS: [number, number, number][] = [[-8.4, 0, 1], [0, -5, 1.25], [8.4, 0, 1], [0, 8, 0.85]];
 
@@ -78,7 +81,14 @@ function hall() {
     b.octa(0.16, 0, -0.2, 0, '#ffd48a', lampOf(1.1));
   });
 
-  bar(b);
+  b.group([BAR.x - room.x, 0, BAR.z - room.z], 0, () => theBar(b, BAR.hw));
+  // Frames for the boards over the arcade.
+  for (const s of [-1, 1]) {
+    const cabinets = CABINETS.filter((c) => Math.sign(c.x) === s);
+    const z = cabinets.reduce((sum, c) => sum + c.z, 0) / cabinets.length - room.z;
+    b.box(0.12, BOARD.w * 0.45 + 0.24, BOARD.w + 0.24, s * (HX - BOARD.out + 0.07), BOARD.y - BOARD.w * 0.225 - 0.12, z, P.brass, bare);
+    for (let i = 0; i < 15; i++) for (const v of [-1, 1]) b.octa(0.05, s * (HX - BOARD.out - 0.02), BOARD.y + v * (BOARD.w * 0.225 + 0.06), z - BOARD.w / 2 + (i / 14) * BOARD.w, i % 2 ? '#ff7fae' : '#ffe04a', lampOf(2.8));
+  }
 
   // Lounge corners.
   for (const s of [-1, 1]) {
@@ -96,7 +106,7 @@ function hall() {
   return b.build();
 }
 
-function sofa(b: GeoBuilder, x: number, z: number, yaw: number, color: string) {
+export function sofa(b: GeoBuilder, x: number, z: number, yaw: number, color: string) {
   b.group([x, 0, z], yaw, () => {
     b.box(2.7, 0.28, 0.9, 0, 0.14, 0, color, bare);
     b.box(2.7, 0.14, 0.95, 0, 0, 0, P.coal, bare);
@@ -108,7 +118,7 @@ function sofa(b: GeoBuilder, x: number, z: number, yaw: number, color: string) {
   });
 }
 
-function planter(b: GeoBuilder, x: number, z: number) {
+export function planter(b: GeoBuilder, x: number, z: number) {
   lathe(b, [[0.26, 0], [0.36, 0.1], [0.42, 0.5], [0.36, 0.62], [0.44, 0.72], [0.34, 0.72]], x, 0, z, P.brass, 14, chrome);
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4;
@@ -123,14 +133,15 @@ function planter(b: GeoBuilder, x: number, z: number) {
   }
 }
 
-function bar(b: GeoBuilder) {
-  b.group([BAR.x - room.x, 0, BAR.z - room.z], 0, () => {
-    const w = BAR.hw * 2;
+/** A bar facing +Z, `hw` to either side, with its shelves behind it. */
+export function theBar(b: GeoBuilder, hw: number) {
+  b.group([0, 0, 0], 0, () => {
+    const w = hw * 2;
     b.box(w, 1.02, 0.62, 0, 0, 0, P.mahogany, bare);
-    wallPanels(b, -BAR.hw, BAR.hw, 0.33, 0.98, P.mahogany, P.brass);
+    wallPanels(b, -hw, hw, 0.33, 0.98, P.mahogany, P.brass);
     b.box(w + 0.3, 0.09, 0.95, 0, 1.02, 0.06, '#f7dfb8', bare);
     b.boxAt(w + 0.2, 0.05, 0.05, 0, 0.24, 0.62, P.brass, chrome);
-    for (let i = 0; i < 18; i++) b.octa(0.045, -BAR.hw + 0.2 + (i / 17) * (w - 0.4), 0.94, 0.42, i % 2 ? '#ff7fae' : '#ffe04a', lampOf(2.6));
+    for (let i = 0; i < 18; i++) b.octa(0.045, -hw + 0.2 + (i / 17) * (w - 0.4), 0.94, 0.42, i % 2 ? '#ff7fae' : '#ffe04a', lampOf(2.6));
     // Back shelves, lit from behind, with bottles of nothing you have heard of.
     b.group([0, 0, -2.75], 0, () => {
       b.box(w, 3.9, 0.3, 0, 0, 0, P.mahogany, bare);
@@ -138,8 +149,8 @@ function bar(b: GeoBuilder) {
       const tints = ['#1fa59a', '#e0312f', '#ffe04a', '#7a4fe0', '#ff7fae', '#3a78e8', '#fff6e8', '#ff8a3d'];
       for (const [row, y] of [1.25, 1.88, 2.52].entries()) {
         b.box(w - 0.5, 0.05, 0.34, 0, y - 0.05, 0.28, P.brass, bare);
-        for (let i = 0; i < 27; i++) {
-          const x = -BAR.hw + 0.55 + i * 0.43 + ((i * 7 + row * 3) % 5) * 0.02;
+        for (let i = 0; i < Math.floor((w - 0.9) / 0.43); i++) {
+          const x = -hw + 0.55 + i * 0.43 + ((i * 7 + row * 3) % 5) * 0.02;
           const c = tints[(i * 5 + row * 3) % tints.length]!;
           const h = 0.26 + ((i * 3 + row) % 4) * 0.035;
           b.cyl(0.06, 0.07, h, 7, x, y, 0.3, c, bare);
@@ -149,7 +160,7 @@ function bar(b: GeoBuilder) {
       }
       cornice(b, w, 0.35, 3.9, 0, P.brass, 0.5);
     });
-    for (const [x, c] of [[-4.6, '#3fd0d8'], [-1.4, '#ffe04a'], [3.6, '#ff7fae']] as const) {
+    for (const [x, c] of [[-hw * 0.72, '#3fd0d8'], [-1.4, '#ffe04a'], [hw * 0.56, '#ff7fae']] as const) {
       b.cyl(0.09, 0.05, 0.17, 10, x, 1.11, 0.12, c, lampOf(0.35));
       b.ball(0.035, x + 0.05, 1.3, 0.12, P.red, bare, undefined, 6);
     }
@@ -348,15 +359,62 @@ export function lever() {
 }
 
 /** A flat printed panel facing +Z. */
-function panel(area: Parameters<typeof onto>[1], w: number, x: number, y: number, z: number, yaw = 0): BufferGeometry {
+export function panel(area: Parameters<typeof onto>[1], w: number, x: number, y: number, z: number, yaw = 0): BufferGeometry {
   const g = new PlaneGeometry(w, (w * area.h) / area.w).rotateY(yaw).translate(x, y, z).toNonIndexed();
   onto(g, area, 2);
   return printed([...g.getAttribute('position').array], [...g.getAttribute('normal').array], [...g.getAttribute('uv').array]);
 }
 
-function join(parts: BufferGeometry[]): BufferGeometry {
+export function join(parts: BufferGeometry[]): BufferGeometry {
   const all = (key: string) => parts.flatMap((p) => [...(p.getAttribute(key).array as Float32Array)]);
   return printed(all('position'), all('normal'), all('uv'));
+}
+
+/** Tables, machines and stools, wherever the shared layout has them in one of the two casinos. */
+export function fitOut(parts: SceneParts, zone: 'inside' | 'salon') {
+  const ship = zone === 'salon';
+  const here = <T extends Spot>(list: readonly T[]) => list.filter((s) => onCruise(s.x, s.z) === ship);
+  const pre = ship ? 'salon-' : '';
+  const add = (name: string, items: InstanceItem[], geometry: BufferGeometry, print = false) =>
+    items.length > 0 && parts.sets.push({ name: pre + name, items, levels: [{ geometries: [geometry], maxDistance: 400, castShadow: !print }], zone, print });
+  const [tables, poker, machines, cabinets] = [here(TABLES), here(POKER_TABLES), here(MACHINES), here(CABINETS)];
+
+  add('tables', [...tables], tableModel());
+  for (const t of tables) add(`felt-${t.id}`, [t], felt(TABLES.indexOf(t)), true);
+  add('poker-tables', [...poker], pokerModel());
+  for (const t of poker) add(`poker-felt-${t.id}`, [t], join([pokerFelt(), namePlate(POKER_TABLES.indexOf(t))]), true);
+  add('stools', [...tables.flatMap((t) => SEAT_ANGLES.map((_, i) => seatSpot(t, i))), ...poker.flatMap((t) => POKER.angles.map((_, i) => pokerSpot(t, i))), ...machines.map(machineSpot), ...cabinets.map(machineSpot)], stool());
+  const paints = ['#e0312f', '#7a4fe0', '#1fa59a', '#ff8a2a', '#3a78e8', '#e8527a'];
+  add('cabinets', machines.map((m) => ({ ...m, tint: paints[m.id % 6], seed: m.id * 9, scheme: 1 })), cabinet());
+  add('cabinet-prints', [...machines], join([panel(AREA.pays, 0.72, 0, 1.9, 0.306), panel(AREA.topper, 0.62, 0, 2.45, 0.306), panel(AREA.belly, 0.74, 0, 0.6, 0.306)]), true);
+  add('arcade', cabinets.map((c) => ({ ...c, tint: ['#ffc233', '#ff5a9a', '#3fd0d8'][GAMES.indexOf(c.game)] })), arcadeCabinet());
+  GAMES.forEach((game, i) => add(`arcade-${game}`, cabinets.filter((c) => c.game === game), join(cabinetPrints(i)), true));
+
+  // Pink and blue spill out of the machines.
+  for (const m of [...machines, ...cabinets]) parts.lights.push({ ...beside(m, 0, 1), radius: 3.6, reach: 2.6, color: m.id % 2 ? '#ff5a9a' : '#4fb0ff', strength: 0.55 });
+  for (const t of tables) {
+    const p = beside(t, 0, 0.35);
+    parts.colliders.push({ shape: 'cylinder', ...p, y: 0, hx: 1.45, hz: 0, height: 1.05 });
+    parts.occluders.push({ ...p, yaw: t.yaw, hx: 1.3, hz: 0, round: true, strength: 0.9 }, { ...dealerSpot(t), yaw: 0, hx: 0.2, hz: 0, round: true, strength: 0.4 });
+  }
+  for (const t of poker) {
+    for (const s of [-1, 0, 1]) parts.colliders.push({ shape: 'cylinder', ...beside(t, s * 0.62, 0), y: 0, hx: 1.02, hz: 0, height: 1.05 });
+    parts.occluders.push({ x: t.x, z: t.z, yaw: t.yaw, hx: 1.5, hz: 0.85, strength: 0.9 }, { ...pokerDealerSpot(t), yaw: 0, hx: 0.2, hz: 0, round: true, strength: 0.4 });
+    parts.lights.push({ x: t.x, z: t.z, radius: 6, reach: 4, color: '#ffb45e', strength: 0.5 });
+  }
+  // Machines stand in rows, so each row is one solid block.
+  const rows = new Map<string, Spot[]>();
+  for (const m of [...machines.map((m) => ({ ...m, kind: 's' })), ...cabinets.map((m) => ({ ...m, kind: 'a' }))]) {
+    const key = `${m.kind}${ship ? Math.sign(m.x - SHIP.x) : Math.sign(m.x)}`;
+    rows.set(key, [...(rows.get(key) ?? []), m]);
+  }
+  for (const row of rows.values()) {
+    const [a, z] = [row[0]!, row.at(-1)!];
+    const long = Math.hypot(a.x - z.x, a.z - z.z) / 2 + 0.5;
+    const p = beside({ x: (a.x + z.x) / 2, z: (a.z + z.z) / 2, yaw: a.yaw }, 0, -0.27);
+    parts.colliders.push({ shape: 'box', ...p, y: 0, yaw: a.yaw, hx: long, hz: 0.62, height: 2.9 });
+    parts.occluders.push({ ...p, yaw: a.yaw, hx: long, hz: 0.6 });
+  }
 }
 
 /** Everything inside the casino that stays put. */
@@ -368,15 +426,8 @@ export function interior(): SceneParts {
 
   add('hall', origin, hall());
   add('ceiling', origin, ceiling(), { shadow: false });
-  add('tables', [...TABLES], tableModel());
-  TABLES.forEach((t, i) => add(`felt-${t.id}`, [t], felt(i), { print: true, shadow: false }));
-  add('poker-tables', [...POKER_TABLES], pokerModel());
-  POKER_TABLES.forEach((t, i) => add(`poker-felt-${t.id}`, [t], join([pokerFelt(), namePlate(i)]), { print: true, shadow: false }));
-  const barStools = [-5, -3.6, -2.2, 0.2, 2.6, 4.4].map((x) => ({ x: BAR.x + x, z: BAR.z + 1.15 }));
-  add('stools', [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => seatSpot(t, i))), ...POKER_TABLES.flatMap((t) => POKER.angles.map((_, i) => pokerSpot(t, i))), ...MACHINES.map(machineSpot), ...barStools], stool());
-  const paints = ['#e0312f', '#7a4fe0', '#1fa59a', '#ff8a2a', '#3a78e8', '#e8527a'];
-  add('cabinets', MACHINES.map((m) => ({ ...m, tint: paints[m.id % 6], seed: m.id * 9, scheme: 1 })), cabinet());
-  add('cabinet-prints', [...MACHINES], join([panel(AREA.pays, 0.72, 0, 1.9, 0.306), panel(AREA.topper, 0.62, 0, 2.45, 0.306), panel(AREA.belly, 0.74, 0, 0.6, 0.306)]), { print: true, shadow: false });
+  fitOut(parts, 'inside');
+  parts.sets.find((s) => s.name === 'stools')!.items.push(...[-5, -3.6, -2.2, 0.2, 2.6, 4.4].map((x) => ({ x: BAR.x + x, z: BAR.z + 1.15 })));
   add('signs', origin, join([
     panel(AREA.bar, 5, 0, 5.1, -HZ + 0.5),
     ...[-1, 1].flatMap((s) => [
@@ -393,32 +444,17 @@ export function interior(): SceneParts {
   });
   add('easel', origin, easel.build());
 
-  // Light: gold over the tables, pink and blue spilling out of the machines.
+  // Light: gold over the tables.
   for (const [x, z, size] of CHANDELIERS) parts.lights.push({ x: room.x + x, z: room.z + z, radius: 8 * size, reach: 5.5, color: '#ffb45e', strength: 0.75 });
-  for (const m of MACHINES) parts.lights.push({ ...beside(m, 0, 1), radius: 3.6, reach: 2.6, color: m.id % 2 ? '#ff5a9a' : '#4fb0ff', strength: 0.55 });
   for (let i = -2; i <= 2; i++) parts.lights.push({ x: BAR.x + i * 2.6, z: BAR.z - 1, radius: 5, reach: 3.2, color: '#ff9a4d', strength: 0.55 });
   for (const s of [-1, 1]) parts.lights.push({ x: room.x + s * 17, z: room.z - 12, radius: 6, reach: 3, color: '#ff7f5a', strength: 0.5 }, { x: room.x + s * 8, z: room.z + 13, radius: 6, reach: 3.5, color: LIGHT.window, strength: 0.6 });
 
   const solid = (x: number, z: number, hx: number, hz: number, height: number) => parts.colliders.push({ shape: 'box', x: room.x + x, y: 0, z: room.z + z, hx, hz, height });
-  for (const t of TABLES) {
-    const p = beside(t, 0, 0.35);
-    parts.colliders.push({ shape: 'cylinder', ...p, y: 0, hx: 1.45, hz: 0, height: 1.05 });
-    parts.occluders.push({ ...p, yaw: t.yaw, hx: 1.3, hz: 0, round: true, strength: 0.9 }, { ...dealerSpot(t), yaw: 0, hx: 0.2, hz: 0, round: true, strength: 0.4 });
-  }
-  for (const t of POKER_TABLES) {
-    for (const s of [-1, 0, 1]) parts.colliders.push({ shape: 'cylinder', ...beside(t, s * 0.62, 0), y: 0, hx: 1.02, hz: 0, height: 1.05 });
-    parts.occluders.push({ x: t.x, z: t.z, yaw: t.yaw, hx: 1.5, hz: 0.85, strength: 0.9 }, { ...pokerDealerSpot(t), yaw: 0, hx: 0.2, hz: 0, round: true, strength: 0.4 });
-    parts.lights.push({ x: t.x, z: t.z, radius: 6, reach: 4, color: '#ffb45e', strength: 0.5 });
-  }
   for (const [x, z] of COLUMNS) {
     parts.colliders.push({ shape: 'cylinder', x: room.x + x, y: 0, z: room.z + z, hx: 0.6, hz: 0, height: TOP });
     parts.occluders.push({ x: room.x + x, z: room.z + z, yaw: 0, hx: 0.55, hz: 0, round: true });
   }
   for (const s of [-1, 1]) {
-    const bank = MACHINES.filter((m) => Math.sign(m.x) === s);
-    const [z0, z1] = [bank[0]!.z - room.z, bank.at(-1)!.z - room.z];
-    solid(s * 19.35, (z0 + z1) / 2, 0.62, Math.abs(z0 - z1) / 2 + 0.5, 2.9);
-    parts.occluders.push({ x: room.x + s * 19.4, z: room.z + (z0 + z1) / 2, yaw: 0, hx: 0.6, hz: Math.abs(z0 - z1) / 2 + 0.4 });
     solid(s * 18.6, -11.5, 0.5, 1.4, 0.55);
     solid(s * 16.3, -13.7, 1.4, 0.5, 0.55);
     solid(s * 16.6, -11.6, 0.55, 0.55, 0.5);
