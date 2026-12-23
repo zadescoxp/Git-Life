@@ -28,6 +28,8 @@ export function Snowfall({ count }: { count: number }) {
         uniform float uNight;
         uniform vec4 uRoom;
         uniform float uRoomTop;
+        uniform vec4 uSalon;
+        uniform float uSalonTop;
         varying float vAlpha;
         varying vec3 vLight;
         void main() {
@@ -51,6 +53,8 @@ export function Snowfall({ count }: { count: number }) {
           // It doesn't snow indoors.
           vec2 toWall = abs(w.xz - uRoom.xy) - uRoom.zw - 1.0;
           vAlpha *= max(step(0.0, max(toWall.x, toWall.y)), step(uRoomTop + 2.0, w.y));
+          toWall = abs(w.xz - uSalon.xy) - uSalon.zw - vec2(0.4, 2.4);
+          vAlpha *= max(step(0.0, max(toWall.x, toWall.y)), step(uSalonTop + 6.0, w.y));
         }`,
       fragmentShader: /* glsl */ `
         varying float vAlpha;
