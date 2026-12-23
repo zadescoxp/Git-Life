@@ -1,4 +1,4 @@
-import { CHARACTER_IDS, dealerSpot, TABLES, type PlayerState } from '@commit-city/shared';
+import { CHARACTER_IDS, dealerSpot, POKER_TABLES, pokerDealerSpot, TABLES, type PlayerState } from '@commit-city/shared';
 import { angleDelta, LOCAL_ID, type PlayerStore } from '../state/players';
 import type { Crowd } from '../sim/crowd';
 import type { CityPhysics } from '../sim/physics';
@@ -78,6 +78,7 @@ export class Passersby {
     const staff = (id: string, username: string, character: (typeof CHARACTER_IDS)[number], at: Goal) =>
       store.join({ id, username, character, bot: true }, { x: at.x, y: 0, z: at.z, yaw: at.yaw ?? 0, speed: 0, grounded: true });
     TABLES.forEach((t, i) => staff(`dealer-${t.id}`, 'Dealer', (['korr', 'lumi', 'orbo'] as const)[i]!, dealerSpot(t)));
+    POKER_TABLES.forEach((t, i) => staff(`dealer-${t.id}`, 'Dealer', (['vexa', 'pixa', 'zuno'] as const)[i]!, pokerDealerSpot(t)));
     staff('bartender', 'Bartender', 'pixa', BARTENDER);
   }
 
