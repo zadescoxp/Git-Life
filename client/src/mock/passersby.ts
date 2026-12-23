@@ -1,8 +1,9 @@
-import { CHARACTER_IDS, dealerSpot, POKER_TABLES, pokerDealerSpot, TABLES, type PlayerState } from '@commit-city/shared';
+import { CHARACTER_IDS, dealerSpot, POKER_TABLES, pokerDealerSpot, SHIP, TABLES, type PlayerState } from '@commit-city/shared';
 import { angleDelta, LOCAL_ID, type PlayerStore } from '../state/players';
 import type { Crowd } from '../sim/crowd';
 import type { CityPhysics } from '../sim/physics';
 import { BARTENDER } from '../world/interior';
+import { SHIP_BARTENDER, TICKET_OFFICER } from '../world/ship';
 import { onRound } from '../world/square';
 
 type Goal = { x: number; z: number; yaw?: number };
@@ -75,11 +76,26 @@ export class Passersby {
     stroll((t) => ({ x: -34 + t * 68, z: -60.4 }), 68, 0.3, 1.2);
     stroll((t) => ({ x: 39.6, z: -40 + t * 34 }), 34, 0.4, 1.4);
 
+    // Taking the air on deck: once round the promenade, and somebody watching the pool.
+    const lap: [number, number][] = [[-20.4, 9.7], [20.4, 9.7], [20.4, -9.7], [-20.4, -9.7]];
+    const promenade = (t: number) => {
+      const at = (t % 1) * 4;
+      const [a, b] = [lap[Math.floor(at)]!, lap[(Math.floor(at) + 1) % 4]!];
+      const k = at % 1;
+      return { x: SHIP.x + a[0] + (b[0] - a[0]) * k, z: SHIP.z + a[1] + (b[1] - a[1]) * k };
+    };
+    stroll(promenade, 120, 0.1, 1.3, true);
+    stroll(promenade, 120, 0.62, 1.2, true);
+    stand(SHIP.x + 21.4, SHIP.z + 1.2, Math.PI / 2);
+    stand(SHIP.x - 25.6, SHIP.z - 1.4, -1.2);
+
     const staff = (id: string, username: string, character: (typeof CHARACTER_IDS)[number], at: Goal) =>
       store.join({ id, username, character, bot: true }, { x: at.x, y: 0, z: at.z, yaw: at.yaw ?? 0, speed: 0, grounded: true });
-    TABLES.forEach((t, i) => staff(`dealer-${t.id}`, 'Dealer', (['korr', 'lumi', 'orbo'] as const)[i]!, dealerSpot(t)));
-    POKER_TABLES.forEach((t, i) => staff(`dealer-${t.id}`, 'Dealer', (['vexa', 'pixa', 'zuno'] as const)[i]!, pokerDealerSpot(t)));
+    TABLES.forEach((t, i) => staff(`dealer-${t.id}`, 'Dealer', (['korr', 'lumi', 'orbo'] as const)[i % 3]!, dealerSpot(t)));
+    POKER_TABLES.forEach((t, i) => staff(`dealer-${t.id}`, 'Dealer', (['vexa', 'pixa', 'zuno'] as const)[i % 3]!, pokerDealerSpot(t)));
     staff('bartender', 'Bartender', 'pixa', BARTENDER);
+    staff('ship-bartender', 'Bartender', 'orbo', SHIP_BARTENDER);
+    staff('ticket-officer', 'Ticket officer', 'korr', TICKET_OFFICER);
   }
 
   update(dt: number) {
