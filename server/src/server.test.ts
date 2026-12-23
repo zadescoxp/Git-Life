@@ -1,8 +1,10 @@
 import { cleanUsername, ECONOMY } from '@commit-city/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Accounts } from './accounts';
 import { createApp } from './app';
 import { earnedChips, previewFor } from './chips';
 import { startFakeGitHub } from './demo/fake-github';
+import { openLocal } from './db';
 import { LookupError } from './errors';
 import { GitHub, type GitHubHistory } from './github';
 import { Previews } from './previews';
@@ -19,6 +21,7 @@ afterAll(() => {
   fake.server.close();
 });
 const github = (token: string | undefined = 'demo', url = fake.url) => new GitHub({ token, url, now: () => NOW });
+const memory = async () => Accounts.open(await openLocal());
 const failure = (p: Promise<unknown>) => p.then(() => 'worked', (e: unknown) => (e instanceof LookupError ? e.code : String(e)));
 
 describe('usernames', () => {
@@ -109,7 +112,7 @@ describe('remembering lookups', () => {
 
 describe('the server', () => {
   it('answers with a preview and never with the token', async () => {
-    const app = await createApp({ source: github() });
+    const app = await createApp({ source: github(), accounts: await memory() });
     const ok = await app.inject('/api/preview/demo-busy');
     expect(ok.statusCode).toBe(200);
     expect(ok.json().chips.total).toBeGreaterThan(welcomeChips);
@@ -121,7 +124,7 @@ describe('the server', () => {
     await app.close();
   });
   it('slows down anyone who asks too often', async () => {
-    const app = await createApp({ source: github(), lookupsPerMinute: 2 });
+    const app = await createApp({ source: github(), accounts: await memory(), lookupsPerMinute: 2 });
     await app.inject('/api/preview/demo-new');
     await app.inject('/api/preview/demo-new');
     const third = await app.inject('/api/preview/demo-new');
@@ -134,7 +137,7 @@ describe('the server', () => {
 
 describe('live connection', () => {
   it('lets a browser in over a real socket and hangs up on nonsense', async () => {
-    const app = await createApp({ source: { history: () => Promise.reject(new LookupError('notFound', 'x')) } });
+    const app = await createApp({ source: { history: () => Promise.reject(new LookupError('notFound', 'x')) }, accounts: await memory() });
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     const socket = new WebSocket(`${address.replace('http', 'ws')}/api/live`);
     const next = () => new Promise<Record<string, unknown>>((done) => socket.addEventListener('message', (e) => done(JSON.parse(String(e.data)) as Record<string, unknown>), { once: true }));
