@@ -342,6 +342,20 @@ describe('signing in with GitHub', () => {
     await app.close();
   });
 
+  it('has a made-up GitHub that shrugs off whatever else a browser asks for', async () => {
+    const ask = async (path: string, init?: RequestInit) => (await fetch(fake.url + path, { signal: AbortSignal.timeout(2000), ...init })).status;
+    expect(await ask('/favicon.ico')).toBe(404);
+    expect(await ask('/')).toBe(404);
+    expect(await ask('/', { method: 'HEAD' })).toBe(404);
+    expect(await ask('/.well-known/appspecific/com.chrome.devtools.json')).toBe(404);
+    for (const path of ['/', '/graphql', '/login/oauth/access_token', '/applications/demo-app/token']) {
+      for (const body of ['', '{', 'null', '[]', '{}']) expect(await ask(path, { method: 'POST', body }), `${path} ${body}`).toBeGreaterThanOrEqual(200);
+    }
+    expect(await ask('/applications/demo-app/token', { method: 'DELETE' })).toBe(400);
+    expect(await ask('/login/oauth/authorize?as=x')).toBe(400);
+    expect(await ask('//')).toBe(400);
+  });
+
   it('refuses answers it did not ask for', async () => {
     const app = await make();
     const [victim, attacker] = [browser(app), browser(app)];
