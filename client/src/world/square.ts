@@ -54,7 +54,8 @@ export function planSquare(): SquarePlan {
       palmAt(p.x, p.z);
     }
     for (let i = 0; i < 5; i++) palmAt(s * (loop.hx + 6.6), -40 + i * 8.4);
-    for (const x of [11, 22.5, 34]) palmAt(s * x, -58.6);
+    // Nothing stands in front of the way aboard the ship.
+    for (const x of s > 0 ? [11, 34, 45] : [11, 22.5, 34]) palmAt(s * x, -58.6);
     for (const i of [0.35, 1.1, 2.04, 2.79]) {
       const p = onRound(s * i, 14.9);
       palmAt(p.x, p.z);
