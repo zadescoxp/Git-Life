@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { distanceToRoad, insideCasino, PLACE, type PlayerState } from '@commit-city/shared';
+import { distanceToRoad, GANGWAY, indoors, keepAboard, PLACE, type PlayerState } from '@commit-city/shared';
 import { angleDelta, LOCAL_ID, type PlayerStore } from '../state/players';
 import { stickers } from '../state/stickers';
 import type { WorldCollider } from '../theme/types';
@@ -46,6 +46,8 @@ export class CityPhysics {
   /** How far between the last two steps this frame falls. The renderer blends with it. */
   alpha = 0;
   aim: Aim = { from: { x: 0, y: 1.5, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
+  /** On the ship. The rails keep you there, and the gate keeps everybody else out. */
+  aboard = false;
   private world: RAPIER.World;
   private body: RAPIER.RigidBody;
   private collider: RAPIER.Collider;
@@ -169,7 +171,7 @@ export class CityPhysics {
       if (this.held) this.held.collider.setCollisionGroups(groups(LAYER.held, LAYER.solid | LAYER.prop | LAYER.person));
     }
     // No snow indoors, and nobody throws at the tables with empty hands.
-    if (intent.throw && this.throwIn < 0 && (this.held || !insideCasino(this.current.x, this.current.z))) {
+    if (intent.throw && this.throwIn < 0 && (this.held || !indoors(this.current.x, this.current.z))) {
       this.throwIn = RELEASE;
       if (me) me.motion.throwing = 0;
       const d = this.aim.dir;
@@ -367,10 +369,15 @@ export class CityPhysics {
     const move = this.controller.computedMovement();
     const next = { x: this.current.x + move.x, y: this.current.y + move.y, z: this.current.z + move.z };
 
-    const r = Math.hypot(next.x, next.z);
-    if (r > PLACE.edge) {
-      next.x *= PLACE.edge / r;
-      next.z *= PLACE.edge / r;
+    if (this.aboard) Object.assign(next, keepAboard(next.x, next.z));
+    else {
+      const r = Math.hypot(next.x, next.z);
+      if (r > PLACE.edge) {
+        next.x *= PLACE.edge / r;
+        next.z *= PLACE.edge / r;
+      }
+      // Jumping on the railing doesn't get you over it.
+      next.z = Math.max(next.z, GANGWAY.gate + 0.4);
     }
     const wasGrounded = this.grounded;
     this.grounded = this.controller.computedGrounded() && this.velocity.y <= 0;
@@ -396,7 +403,7 @@ export class CityPhysics {
   private gripAt(pushing: boolean): number {
     if (!this.grounded) return 2.2;
     const { x, z } = this.current;
-    const road = this.snow > 0 && !insideCasino(x, z) && distanceToRoad(x, z) < 0.2;
+    const road = this.snow > 0 && !indoors(x, z) && distanceToRoad(x, z) < 0.2;
     if (road) return pushing ? 5.5 : 3.6;
     return pushing ? 10 : 11;
   }
