@@ -17,14 +17,14 @@ export function LookupForm() {
         void ask(typed);
       }}
     >
-      <label htmlFor="username">Your GitHub username</label>
+      <label htmlFor="username">Any GitHub username</label>
       <div className="lookup-row">
         <input
           id="username" value={typed} onChange={(e) => setTyped(e.target.value)} required maxLength={120}
           autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           aria-invalid={lookup.phase === 'failed'} aria-describedby="lookup-note"
         />
-        <button type="submit" className="enter" disabled={asking}>{asking ? 'Counting' : 'Count my commits'}</button>
+        <button type="submit" className="enter" disabled={asking}>{asking ? 'Counting' : 'Count commits'}</button>
       </div>
       <p id="lookup-note" className={lookup.phase === 'failed' ? 'lookup-problem' : 'lookup-note'} role="status">
         {noteFor(lookup)}
@@ -35,7 +35,7 @@ export function LookupForm() {
 
 function noteFor(lookup: Lookup): string {
   if (lookup.phase === 'asking') return `Counting ${lookup.name}'s contributions. Long histories take a few seconds.`;
-  if (lookup.phase !== 'failed') return 'Your GitHub history will be your money here. This only reads public activity.';
+  if (lookup.phase !== 'failed') return 'Shows what a history is worth. Only its owner can sign in and play with it.';
   const wait = lookup.retryAfter ? `in ${spell(lookup.retryAfter)}` : 'in a minute';
   switch (lookup.problem) {
     case 'badName': return "That can't be a GitHub username. They only use letters, numbers and hyphens.";
@@ -73,13 +73,13 @@ export function Receipt({ preview }: { preview: ChipPreview }) {
   );
 }
 
-function explain(contributions: number, counted: number): string {
-  if (contributions === 0) return 'No public contributions yet, so you would start with the welcome chips. If your work is private, you can turn on private contributions in your GitHub profile.';
+export function explain(contributions: number, counted: number): string {
+  if (contributions === 0) return 'No public contributions yet, so there are only the welcome chips for now. If your work is private, you can turn on private contributions in your GitHub profile.';
   if (counted < contributions) return `${number.format(counted)} of them count, because one busy day can only do so much. The first ones are worth the most.`;
   return 'All of them count. The first ones are worth the most.';
 }
 
-function CountUp({ to }: { to: number }) {
+export function CountUp({ to }: { to: number }) {
   const el = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const show = (n: number) => el.current && (el.current.textContent = number.format(Math.round(n)));
