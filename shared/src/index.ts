@@ -8,3 +8,5 @@ export * from './economy';
 export * from './preview';
 export * from './protocol';
 export * from './poker';
+export * from './arcade';
+export * from './leaders';
