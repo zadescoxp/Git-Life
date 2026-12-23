@@ -5,23 +5,24 @@ export const BONE = {
   hips: 0, spine: 1, chest: 2, neck: 3, head: 4,
   armL: 5, foreL: 6, handL: 7, armR: 8, foreR: 9, handR: 10,
   thighL: 11, shinL: 12, footL: 13, thighR: 14, shinR: 15, footR: 16,
-  /** Six coat chains of three, then two loose tails of three (hair and scarf). */
-  coat: 17,
-  tailA: 35,
-  tailB: 38,
+  /** Two loose tails of three (hat and scarf), then the net of points the coat hangs from. */
+  tailA: 17,
+  tailB: 20,
+  coat: 23,
 } as const;
 
-export const BONE_COUNT = 41;
-export const COAT_CHAINS = 6;
-export const CHAIN_LINKS = 3;
-/** Where each coat chain hangs, as an angle from the front. The gap at 0 is the coat's opening. */
-export const COAT_ANGLES = [0.42, 1.35, 2.55, -2.55, -1.35, -0.42] as const;
+/** The coat below the waist is two sheets of cloth, left and right, each a net of this many points. */
+export const COAT_COLUMNS = 6;
+export const COAT_ROWS = 4;
+export const TAIL_LINKS = 3;
+export const BONE_COUNT = BONE.coat + COAT_COLUMNS * 2 * COAT_ROWS;
+/** Where the columns of one sheet hang, as angles from the front. It is open in front and vented behind. */
+export const COAT_ANGLES = [0.42, 0.88, 1.4, 1.98, 2.56, 3.16] as const;
+/** The bone at a point of the net. Side 0 is left; row 1 is the first below the waist. */
+export const coatBone = (side: number, column: number, row: number) => BONE.coat + (side * COAT_COLUMNS + column) * COAT_ROWS + row - 1;
 
-export const PARENT: readonly number[] = [
-  -1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15,
-  ...Array.from({ length: COAT_CHAINS * CHAIN_LINKS }, (_, i) => (i % CHAIN_LINKS === 0 ? 0 : 16 + i)),
-  4, 35, 36, 2, 38, 39,
-];
+/** Parents of the bones that are posed. The rest are simulated. */
+export const PARENT: readonly number[] = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15];
 
 /** The proportions that tell one body from another, in metres. */
 export type Frame = {
@@ -74,9 +75,11 @@ export function buildRig(frame: Frame, hem: number, tails: { a?: V3[]; b?: V3[] 
   const waistY = y(1.06);
   const hemY = hem;
   const rig: Rig = { frame, s, pivot, chinY: y(1.86) - HEAD_HEIGHT + 0.02, headHeight: HEAD_HEIGHT, waistY, hemY };
-  COAT_ANGLES.forEach((angle, c) => {
-    for (let k = 0; k < CHAIN_LINKS; k++) pivot[BONE.coat + c * CHAIN_LINKS + k] = skirtPoint(rig, angle, k / CHAIN_LINKS);
-  });
+  for (const side of [0, 1]) {
+    COAT_ANGLES.forEach((angle, c) => {
+      for (let row = 1; row <= COAT_ROWS; row++) pivot[coatBone(side, c, row)] = skirtPoint(rig, side ? -angle : angle, row / COAT_ROWS);
+    });
+  }
   const spare: V3[] = [[0, y(1.7), -0.1], [0, y(1.6), -0.12], [0, y(1.5), -0.13]];
   for (let k = 0; k < 3; k++) {
     pivot[BONE.tailA + k] = tails.a?.[k] ?? spare[k]!;
