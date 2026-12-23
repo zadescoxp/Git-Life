@@ -1,6 +1,7 @@
 import { Canvas } from '@react-three/fiber';
 import { Component, Suspense, use, useMemo, type ReactNode } from 'react';
 import { NoToneMapping, PCFShadowMap } from 'three';
+import { arcade } from './arcade/live';
 import { bakeLightMaps, bakeNoise } from './gfx/bake';
 import { paintClouds } from './gfx/clouds';
 import { paintArt } from './characters/art';
@@ -9,7 +10,9 @@ import { cityUniforms } from './gfx/uniforms';
 import { paintPrint } from './casino/print';
 import { Passersby } from './mock/passersby';
 import { Presence, spotOf } from './net/presence';
+import { ArcadeScreens } from './render/Arcade';
 import { Avatars } from './render/Avatars';
+import { Boards } from './render/Boards';
 import { City } from './render/City';
 import { Doors } from './render/Doors';
 import { Effects } from './render/Effects';
@@ -28,6 +31,7 @@ import { input } from './sim/input';
 import { CityPhysics } from './sim/physics';
 import { useLive } from './state/live';
 import { LOCAL_ID, players } from './state/players';
+import { useLeaders } from './state/leaders';
 import { usePreview } from './state/preview';
 import { stickers } from './state/stickers';
 import { QUALITY, useUi } from './state/ui';
@@ -61,7 +65,7 @@ async function createWorld(): Promise<World> {
   passersby.start(players);
   const presence = new Presence(players);
   // Only used by the automated checks: jump around, and read the counters.
-  Object.assign(window, { __city: { physics, players, input, crowd, stickers, ui: useUi, preview: usePreview, live: useLive, spotOf } });
+  Object.assign(window, { __city: { physics, players, input, crowd, stickers, ui: useUi, preview: usePreview, live: useLive, leaders: useLeaders, arcade, spotOf } });
   return { theme, scene, physics, passersby, presence };
 }
 
@@ -102,6 +106,8 @@ function Loaded() {
         <Doors />
         <Tables />
         <Slots />
+        <ArcadeScreens />
+        <Boards />
         <Labels />
         <Avatars physics={world.physics} footprints={world.theme.ground.snow > 0} distance={q.distance} />
         <Props physics={world.physics} distance={q.distance} />
