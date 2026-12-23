@@ -129,9 +129,11 @@ varying vec3 vWPos;
 varying vec3 vWNormal;
 uniform vec4 uRoom;
 uniform float uRoomTop;
+uniform vec4 uSalon;
+uniform float uSalonTop;
 uniform vec3 uRoomLight;
 uniform vec3 uRoomShade;
-/** 1 inside the casino. */
+/** 1 inside either casino. */
 float gIndoors;
 /** 1 whenever the lights should be on. */
 float gNight;
@@ -328,6 +330,8 @@ export const COLOR_STAGE = /* glsl */ `
 {
   vec2 toWall = abs(vWPos.xz - uRoom.xy) - uRoom.zw;
   gIndoors = step(max(toWall.x, toWall.y), 0.0) * step(vWPos.y, uRoomTop);
+  toWall = abs(vWPos.xz - uSalon.xy) - uSalon.zw;
+  gIndoors = max(gIndoors, step(max(toWall.x, toWall.y), 0.0) * step(vWPos.y, uSalonTop));
   gNight = max(uNight, gIndoors);
 }
 #ifdef GROUND
