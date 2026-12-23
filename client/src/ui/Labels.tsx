@@ -1,9 +1,9 @@
-import { beside, TABLE, TABLES } from '@commit-city/shared';
+import { beside, POKER_TABLES, TABLE, TABLES } from '@commit-city/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Vector3 } from 'three';
 import { FRAME } from '../render/order';
-import { handSpot } from '../render/Tables';
+import { handSpot, pokerPlace, POKER_SPOTS, POT } from '../render/Tables';
 import { RESULT, useLive } from '../state/live';
 import { LOCAL_ID, players } from '../state/players';
 import { useUi } from '../state/ui';
@@ -37,10 +37,12 @@ export function Labels() {
 
   useFrame(({ camera, size }) => {
     let used = 0;
-    const put = (x: number, y: number, z: number, text: string, kind: string) => {
+    const put = (x: number, y: number, z: number, text: string, kind: string, hold = false) => {
       const tag = layer.tags[used];
       if (!tag) return;
       v.set(x, y, z).project(camera);
+      // Names at your own table stay on the screen even when their owner is just off it.
+      if (hold && v.z < 1) v.set(Math.min(0.9, Math.max(-0.9, v.x)), Math.min(0.94, v.y), v.z);
       if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.1) return;
       used += 1;
       if (tag.text !== text) tag.el.textContent = tag.text = text;
@@ -48,7 +50,7 @@ export function Labels() {
       tag.el.style.display = '';
       tag.el.style.transform = `translate(${((v.x + 1) / 2 * size.width).toFixed(1)}px, ${((1 - v.y) / 2 * size.height).toFixed(1)}px) translate(-50%, -50%)`;
     };
-    const { seat, tables, status } = useLive.getState();
+    const { seat, tables, poker, status } = useLive.getState();
     if (useUi.getState().started && status === 'on') {
       if (seat?.kind === 'table') {
         const table = tables[seat.table];
@@ -70,6 +72,27 @@ export function Labels() {
             const at = s && players.entries.get(s.id)?.state;
             if (s && at) put(at.x, at.y + 1.78, at.z, `${s.name}${s.bot ? ' (bot)' : ''}  ${number.format(s.chips)}`, s.bot ? 'name bot' : 'name');
           });
+        }
+      } else if (seat?.kind === 'poker') {
+        const table = poker[seat.table];
+        const info = POKER_TABLES.find((t) => t.id === seat.table)!;
+        table?.seats.forEach((s, i) => {
+          if (!s) return;
+          const at = players.entries.get(s.id)?.state;
+          if (at && i !== seat.seat) put(at.x, at.y + 1.78, at.z, `${s.name}${s.bot ? ' (bot)' : ''}  ${number.format(s.stack)}`, s.bot ? 'name bot' : 'name', true);
+          const near = pokerPlace(i, s.folded ? 0.8 : 1.0);
+          const spot = beside(info, near.x, near.z);
+          const word = s.won > 0 ? `Wins ${number.format(s.won)}` : table.phase === 'showdown' && s.best ? s.best : s.said;
+          if (word && i !== seat.seat) put(spot.x, TABLE.height + 0.06, spot.z, word, `total${s.won > 0 ? ' good' : s.folded ? ' bad' : ''}`);
+          if (s.bet > 0) {
+            const chips = pokerPlace(i, POKER_SPOTS.bet - 0.02, 0.19);
+            const p = beside(info, chips.x, chips.z);
+            put(p.x, TABLE.height + 0.05, p.z, number.format(s.bet), 'total');
+          }
+        });
+        if (table && table.pot > 0) {
+          const p = beside(info, POT.x, POT.z + 0.13);
+          put(p.x, TABLE.height + 0.05, p.z, `Pot ${number.format(table.pot)}`, 'total good');
         }
       } else if (seat === null) {
         const near: { d: number; x: number; y: number; z: number; text: string; bot: boolean }[] = [];
