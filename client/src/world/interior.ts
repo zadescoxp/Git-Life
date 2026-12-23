@@ -1,4 +1,4 @@
-import { beside, dealerSpot, MACHINES, machineSpot, PLACE, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLE, TABLES, type Spot } from '@commit-city/shared';
+import { beside, dealerSpot, MACHINES, machineSpot, PLACE, POKER, POKER_TABLES, pokerDealerSpot, pokerSpot, SEAT_ANGLES, seatSpot, STOOL_HEIGHT, TABLE, TABLES, type Spot } from '@commit-city/shared';
 import { BufferAttribute, BufferGeometry, PlaneGeometry } from 'three';
 import { AREA, FELT, onto } from '../casino/print';
 import { printed, REEL } from '../casino/reels';
@@ -206,6 +206,63 @@ function tableModel() {
   return b.build();
 }
 
+/** An oval poker table with a padded rail and two feet. */
+function pokerModel() {
+  const b = new GeoBuilder();
+  const h = TABLE.height;
+  const n = 40;
+  const at = (i: number, grow = 0) => {
+    const a = (i / n) * Math.PI * 2;
+    return [Math.sin(a) * (POKER.hx + grow), Math.cos(a) * (POKER.hz + grow)] as const;
+  };
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = at(i);
+    const [x1, z1] = at(i + 1);
+    const [rx0, rz0] = at(i, 0.05);
+    const [rx1, rz1] = at(i + 1, 0.05);
+    const len = Math.hypot(rx1 - rx0, rz1 - rz0) + 0.03;
+    const yaw = Math.atan2(rz0 - rz1, rx1 - rx0);
+    b.cyl(0.085, 0.085, len, 8, (rx0 + rx1) / 2, h + 0.01, (rz0 + rz1) / 2, P.mahogany, { ...bare, rot: [0, yaw, Math.PI / 2], smooth: true });
+    b.boxAt(len, 0.05, 0.05, (rx0 + rx1) * 0.515, h - 0.1, (rz0 + rz1) * 0.52, P.brass, { ...bare, rot: [0, yaw, 0] });
+    b.tris([x0, h - 0.34, z0, x1, h - 0.34, z1, x1, h, z1, x0, h - 0.34, z0, x1, h, z1, x0, h, z0], P.wood, bare);
+    b.tris([0, h - 0.34, 0, x1, h - 0.34, z1, x0, h - 0.34, z0], P.woodDark, bare);
+  }
+  for (const s of [-1, 1]) lathe(b, [[0.36, 0], [0.38, 0.06], [0.2, 0.14], [0.15, 0.36], [0.22, 0.54], [0.14, 0.66]], s * 0.85, 0, 0, P.brass, 14, chrome);
+  // The dealer's tray.
+  b.box(0.8, 0.05, 0.17, 0, h, -POKER.hz + 0.17, P.coal, bare);
+  ['#3a78e8', '#e0312f', '#1f8f63', '#1c1838', '#7a4fe0'].forEach((c, i) => b.cyl(0.05, 0.05, 0.14, 10, -0.32 + i * 0.16, h + 0.055, -POKER.hz + 0.17, c, { ...bare, rot: [Math.PI / 2, 0, 0] }));
+  return b.build();
+}
+
+function pokerFelt(): BufferGeometry {
+  const n = 48;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const add = (x: number, z: number) => {
+    pos.push(x, TABLE.height + 0.012, z);
+    uv.push((x / POKER.hx + 1) / 2, 1 - (z / POKER.hz + 1) / 2);
+  };
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [(i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2];
+    add(0, 0);
+    add(Math.sin(a) * POKER.hx, Math.cos(a) * POKER.hz);
+    add(Math.sin(b) * POKER.hx, Math.cos(b) * POKER.hz);
+  }
+  const g = printed(pos, pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), uv);
+  onto(g, AREA.poker, 0);
+  return g;
+}
+
+/** A name plate lying on the felt, for whoever walks up from the front. */
+function namePlate(index: number): BufferGeometry {
+  const { x, z } = { x: 0, z: 0.53 };
+  const [w, d] = [0.24, 0.08];
+  const y = TABLE.height + 0.0145;
+  const g = printed([x - w, y, z + d, x + w, y, z + d, x + w, y, z - d, x - w, y, z + d, x + w, y, z - d, x - w, y, z - d], Array.from({ length: 6 }, () => [0, 1, 0]).flat(), [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
+  onto(g, AREA.pokerName[index]!, 1);
+  return g;
+}
+
 export const CARD_SPOTS = { dealer: { x: -0.1, z: 0.2 }, seat: 1.04, bet: 1.36 } as const;
 
 function felt(index: number): BufferGeometry {
@@ -313,8 +370,10 @@ export function interior(): SceneParts {
   add('ceiling', origin, ceiling(), { shadow: false });
   add('tables', [...TABLES], tableModel());
   TABLES.forEach((t, i) => add(`felt-${t.id}`, [t], felt(i), { print: true, shadow: false }));
+  add('poker-tables', [...POKER_TABLES], pokerModel());
+  POKER_TABLES.forEach((t, i) => add(`poker-felt-${t.id}`, [t], join([pokerFelt(), namePlate(i)]), { print: true, shadow: false }));
   const barStools = [-5, -3.6, -2.2, 0.2, 2.6, 4.4].map((x) => ({ x: BAR.x + x, z: BAR.z + 1.15 }));
-  add('stools', [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => seatSpot(t, i))), ...MACHINES.map(machineSpot), ...barStools], stool());
+  add('stools', [...TABLES.flatMap((t) => SEAT_ANGLES.map((_, i) => seatSpot(t, i))), ...POKER_TABLES.flatMap((t) => POKER.angles.map((_, i) => pokerSpot(t, i))), ...MACHINES.map(machineSpot), ...barStools], stool());
   const paints = ['#e0312f', '#7a4fe0', '#1fa59a', '#ff8a2a', '#3a78e8', '#e8527a'];
   add('cabinets', MACHINES.map((m) => ({ ...m, tint: paints[m.id % 6], seed: m.id * 9, scheme: 1 })), cabinet());
   add('cabinet-prints', [...MACHINES], join([panel(AREA.pays, 0.72, 0, 1.9, 0.306), panel(AREA.topper, 0.62, 0, 2.45, 0.306), panel(AREA.belly, 0.74, 0, 0.6, 0.306)]), { print: true, shadow: false });
@@ -345,6 +404,11 @@ export function interior(): SceneParts {
     const p = beside(t, 0, 0.35);
     parts.colliders.push({ shape: 'cylinder', ...p, y: 0, hx: 1.45, hz: 0, height: 1.05 });
     parts.occluders.push({ ...p, yaw: t.yaw, hx: 1.3, hz: 0, round: true, strength: 0.9 }, { ...dealerSpot(t), yaw: 0, hx: 0.2, hz: 0, round: true, strength: 0.4 });
+  }
+  for (const t of POKER_TABLES) {
+    for (const s of [-1, 0, 1]) parts.colliders.push({ shape: 'cylinder', ...beside(t, s * 0.62, 0), y: 0, hx: 1.02, hz: 0, height: 1.05 });
+    parts.occluders.push({ x: t.x, z: t.z, yaw: t.yaw, hx: 1.5, hz: 0.85, strength: 0.9 }, { ...pokerDealerSpot(t), yaw: 0, hx: 0.2, hz: 0, round: true, strength: 0.4 });
+    parts.lights.push({ x: t.x, z: t.z, radius: 6, reach: 4, color: '#ffb45e', strength: 0.5 });
   }
   for (const [x, z] of COLUMNS) {
     parts.colliders.push({ shape: 'cylinder', x: room.x + x, y: 0, z: room.z + z, hx: 0.6, hz: 0, height: TOP });
