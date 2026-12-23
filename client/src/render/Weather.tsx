@@ -1,6 +1,6 @@
 import { createRng } from '@commit-city/shared';
 import { useEffect, useMemo } from 'react';
-import { AddEquation, BufferAttribute, BufferGeometry, InstancedBufferAttribute, CustomBlending, InstancedBufferGeometry, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, SrcAlphaFactor, ZeroFactor } from 'three';
+import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, SrcAlphaFactor, ZeroFactor } from 'three';
 import { cityUniforms } from '../gfx/uniforms';
 
 /** Leaves alpha alone, because the ink pass keeps its surface codes there. */
@@ -26,6 +26,8 @@ export function Snowfall({ count }: { count: number }) {
         uniform sampler2D uLightMap;
         uniform float uLightSize;
         uniform float uNight;
+        uniform vec4 uRoom;
+        uniform float uRoomTop;
         varying float vAlpha;
         varying vec3 vLight;
         void main() {
@@ -46,6 +48,9 @@ export function Snowfall({ count }: { count: number }) {
           vec4 lm = texture2D(uLightMap, w.xz / uLightSize + 0.5);
           vLight = mix(vec3(1.0), vec3(0.55, 0.66, 1.0) + lm.rgb * exp(-pow(max(w.y, 0.0) / max(lm.a, 0.5), 2.0) * 0.6) * 0.7, uNight);
           vAlpha = smoothstep(0.5, 2.5, d) * (1.0 - smoothstep(15.0, 23.0, d)) * smoothstep(-0.1, 0.4, w.y) * 0.85;
+          // It doesn't snow indoors.
+          vec2 toWall = abs(w.xz - uRoom.xy) - uRoom.zw - 1.0;
+          vAlpha *= max(step(0.0, max(toWall.x, toWall.y)), step(uRoomTop + 2.0, w.y));
         }`,
       fragmentShader: /* glsl */ `
         varying float vAlpha;
@@ -68,71 +73,50 @@ export function Snowfall({ count }: { count: number }) {
   return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={5} />;
 }
 
-/** Soft puffs from chimneys. One draw call for the whole city. */
-export function ChimneySmoke({ sources }: { sources: readonly { x: number; y: number; z: number }[] }) {
+/** Water thrown up in a ring round the fountain. Every drop follows its own arc, worked out on the GPU. */
+export function Fountain({ x, z, count }: { x: number; z: number; count: number }) {
   const { geometry, material } = useMemo(() => {
-    const puffs = 7;
-    const quad = new PlaneGeometry(1, 1);
-    const geometry = new InstancedBufferGeometry();
-    geometry.index = quad.index;
-    geometry.setAttribute('position', quad.getAttribute('position'));
-    const n = sources.length * puffs;
-    const origin = new Float32Array(n * 3);
-    const offset = new Float32Array(n);
-    sources.forEach((s, i) => {
-      for (let k = 0; k < puffs; k++) {
-        origin.set([s.x, s.y, s.z], (i * puffs + k) * 3);
-        offset[i * puffs + k] = k / puffs + (i % 10) * 0.137;
-      }
-    });
-    geometry.setAttribute('aOrigin', new InstancedBufferAttribute(origin, 3));
-    geometry.setAttribute('aOffset', new InstancedBufferAttribute(offset, 1));
-    geometry.instanceCount = n;
+    const rng = createRng(11);
+    const jets = 24;
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(Float32Array.from({ length: count * 3 }, (_, i) => (i % 3 === 0 ? Math.floor(i / 3) % jets : rng.next())), 3));
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
       ...OVER_INK,
       uniforms: { ...cityUniforms },
       vertexShader: /* glsl */ `
-        attribute vec3 aOrigin;
-        attribute float aOffset;
         uniform float uTime;
-        varying vec2 vUv2;
-        varying float vLife;
+        varying float vAlpha;
         void main() {
-          float life = fract(uTime * 0.085 + aOffset);
-          float size = 0.45 + life * 2.6;
-          vec3 c = aOrigin + vec3(life * life * 3.4 + sin(uTime * 0.7 + aOffset * 20.0) * 0.25 * life, life * 5.2, life * 1.5);
-          vec4 mv = viewMatrix * vec4(c, 1.0);
-          if (-mv.z > 130.0) mv.z = 10.0;
-          mv.xy += position.xy * size;
+          float life = fract(uTime * 0.62 + position.y);
+          float a = (position.x + 0.5) / ${jets.toFixed(1)} * 6.2831853;
+          float swell = 0.8 + 0.2 * sin(uTime * 0.7 + a * 3.0);
+          float r = mix(7.9, 5.9, life) + (position.z - 0.5) * 0.22 * life;
+          float h = 0.4 + life * (1.0 - life) * 8.4 * swell;
+          vec3 w = vec3(sin(a + (position.z - 0.5) * 0.03) * r, h, cos(a + (position.z - 0.5) * 0.03) * r);
+          vec4 mv = modelViewMatrix * vec4(w, 1.0);
           gl_Position = projectionMatrix * mv;
-          vUv2 = position.xy * 2.0;
-          vLife = life;
+          gl_PointSize = clamp((0.05 + position.z * 0.05) * projectionMatrix[1][1] * 520.0 / max(-mv.z, 0.1), 1.0, 14.0);
+          vAlpha = 0.9 * (1.0 - smoothstep(50.0, 90.0, -mv.z));
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vUv2;
-        varying float vLife;
-        uniform vec3 uCloudLit;
-        uniform vec3 uCloudMid;
+        varying float vAlpha;
+        uniform float uNight;
         void main() {
-          float r = length(vUv2);
-          float a = step(r, 1.0 - vLife * 0.35) * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife)) * 0.82;
-          if (a < 0.004) discard;
-          vec3 c = mix(uCloudMid, uCloudLit, step(0.1, dot(vUv2, vec2(-0.55, 0.8)) + 0.35 - r * 0.3));
-          gl_FragColor = vec4(c, a);
+          if (length(gl_PointCoord - 0.5) > 0.5 || vAlpha < 0.01) discard;
+          gl_FragColor = vec4(mix(vec3(0.86, 0.98, 1.0), vec3(0.45, 0.75, 1.0), uNight), vAlpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
     return { geometry, material };
-  }, [sources]);
+  }, [count]);
   useEffect(() => () => {
     geometry.dispose();
     material.dispose();
   }, [geometry, material]);
-  if (sources.length === 0) return null;
-  return <mesh geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />;
+  return <points position={[x, 0, z]} geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />;
 }
 
 /** A wide, faint halo round the big light sources, standing in for light scattered by the snow. */
