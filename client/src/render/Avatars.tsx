@@ -1,4 +1,4 @@
-import { CHARACTER_IDS, CITY, distanceToRoad } from '@commit-city/shared';
+import { CHARACTER_IDS, distanceToRoad, insideCasino } from '@commit-city/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import {
@@ -14,6 +14,7 @@ import { cityUniforms } from '../gfx/uniforms';
 import { crowd } from '../sim/crowd';
 import { effects } from '../sim/effects';
 import type { CityPhysics } from '../sim/physics';
+import { input } from '../sim/input';
 import { LOCAL_ID, players } from '../state/players';
 import { useUi } from '../state/ui';
 
@@ -29,6 +30,8 @@ const MID = 26;
 const VIEW_DISTANCE = 140;
 /** When a wall pushes the camera this close to you, your own model gets out of the way. */
 const HIDE_SELF = 1.1;
+/** Sitting down you look out of your own eyes, until you pull the view back. */
+const HIDE_SEATED = 1.6;
 const UP = new Vector3(0, 1, 0);
 
 function dynamic(size: number, count: number) {
@@ -110,8 +113,9 @@ export function Avatars({ physics, footprints, distance }: { physics: CityPhysic
     const time = cityUniforms.uTime.value;
     // A light wind that swings round and comes in gusts.
     const gust = 0.6 + 0.4 * Math.sin(time * 0.37) + 0.5 * Math.max(0, Math.sin(time * 0.9 + 1.3));
-    tmp.wind.x = Math.cos(time * 0.07 + 0.8) * gust * 1.6;
-    tmp.wind.z = Math.sin(time * 0.07 + 0.8) * gust * 1.6;
+    const calm = insideCasino(camera.position.x, camera.position.z) ? 0.12 : 1;
+    tmp.wind.x = Math.cos(time * 0.07 + 0.8) * gust * 1.6 * calm;
+    tmp.wind.z = Math.sin(time * 0.07 + 0.8) * gust * 1.6 * calm;
     for (const m of models.flat()) m.mesh.count = 0;
     const waiting = !useUi.getState().started;
     rig.frame += 1;
@@ -132,7 +136,7 @@ export function Avatars({ physics, footprints, distance }: { physics: CityPhysic
         owed.set(id, 0);
       } else owed.set(id, saved);
 
-      if (row < MAX_PEOPLE && inView && !(me && away < HIDE_SELF)) {
+      if (row < MAX_PEOPLE && inView && !(me && away < (state.seat !== undefined && input.glance.back < 0.2 ? HIDE_SEATED : HIDE_SELF))) {
         person.write(bones, row, WIDTH);
         const level = away < NEAR * distance || (me && away < 14) ? 0 : away < MID * distance ? 1 : 2;
         const { mesh, data } = models[CHARACTER_IDS.indexOf(profile.character)]![level]!;
@@ -155,7 +159,7 @@ export function Avatars({ physics, footprints, distance }: { physics: CityPhysic
     if (person.steps === prints.steps) return;
     prints.steps = person.steps;
     if (person.ragdoll || !state.grounded || state.speed < 0.6 || state.y > 0.1) return;
-    if (Math.hypot(state.x, state.z) < CITY.squareRadius || distanceToRoad(state.x, state.z) < 1.7) return;
+    if (insideCasino(state.x, state.z) || distanceToRoad(state.x, state.z) < 2.8) return;
     const side = person.steps % 2 === 0 ? 0.11 : -0.11;
     const [fx, fz] = [Math.sin(state.yaw), Math.cos(state.yaw)];
     tmp.p.set(state.x + fz * side, 0.025, state.z - fx * side);
